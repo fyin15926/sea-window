@@ -4,6 +4,8 @@
 #import "Engine.h"
 #import "ShoalClock.h"
 #import "growth.h"
+#import "LetterWindow.h"
+#import "LetterMask.h"
 
 // A command-line preview must never start a second AppKit event loop while
 // the aquarium is running. Only accept these two playback requests, no payload.
@@ -90,16 +92,16 @@ static NSImage *crabThumbnail(int look){
     CGContextRef buffer;
 }
 @property(nonatomic) double elapsed;
--(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit;
+-(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit mask:(NSData*)mask;
 @end
 @implementation ClockView
 -(BOOL)acceptsFirstResponder{return NO;}
 -(BOOL)needsPanelToBecomeKey{return NO;}
--(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit{
+-(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit mask:(NSData*)mask{
     if(!(self=[super initWithFrame:NSZeroRect]))return nil;
     CGFloat scale=screen.backingScaleFactor;
     int w=(int)round(NSWidth(screen.frame)*scale);
-    shoal=newShoal(w,(int)round(NSHeight(screen.frame)*scale),hour,minute,visit);
+    shoal=mask?newLetterShoal(w,(int)round(NSHeight(screen.frame)*scale),mask.bytes,visit):newShoal(w,(int)round(NSHeight(screen.frame)*scale),hour,minute,visit);
     if(!shoal)return nil;
     int h=shoalHeight(shoal);
     CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -129,6 +131,9 @@ static NSImage *crabThumbnail(int look){
 @property(nonatomic,strong) NSStatusItem *item;
 @property(nonatomic,strong) NSUserDefaults *prefs;
 @property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) LetterWindow *letters;
+@property(nonatomic,strong) NSData *activeText;
+@property(nonatomic,strong) NSEnumerator<NSData*> *remainingText;
 @property(nonatomic,strong) NSPanel *clockPanel;
 @property(nonatomic,strong) NSTimer *clockTimer;
 @property(nonatomic) CFTimeInterval clockStart;
@@ -371,6 +376,7 @@ static NSImage *crabThumbnail(int look){
     return YES;
 }
 -(void)applicationWillTerminate:(NSNotification*)note{
+    [self.letters disconnect];
     [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
     [self endClock];[self saveCrab];[self rememberFrame];[self.timer invalidate];
 }
@@ -379,14 +385,19 @@ static NSImage *crabThumbnail(int look){
 -(void)endClock{
     [self.clockTimer invalidate];self.clockTimer=nil;
     [self.clockPanel orderOut:nil];self.clockPanel=nil;
-    self.clockScreens=nil;
+    self.clockScreens=nil;self.activeText=nil;self.remainingText=nil;
 }
 -(void)nextClockScreen{
     [self.clockPanel orderOut:nil];self.clockPanel=nil;
     NSScreen *screen=nil;
     ClockView *v=nil;
+    if(self.remainingText){
+        self.activeText=self.remainingText.nextObject;
+        if(!self.activeText){[self endClock];return;}
+        self.clockScreens=@[NSScreen.screens.firstObject].objectEnumerator;
+    }
     while((screen=self.clockScreens.nextObject)){
-        v=[[ClockView alloc] initOn:screen hour:self.clockHour minute:self.clockMinute visit:self.visit];
+        v=[[ClockView alloc] initOn:screen hour:self.clockHour minute:self.clockMinute visit:self.activeText?(ShoalVisit){arc4random(),CLOCK_FUSILIER,0}:self.visit mask:self.activeText];
         if(v)break;
     }
     if(!v){[self endClock];return;}
@@ -394,7 +405,7 @@ static NSImage *crabThumbnail(int look){
     OceanPanel *p=[[OceanPanel alloc] initWithContentRect:strip
         styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
-    p.title=@"海窗 · 鱼群报时";p.releasedWhenClosed=NO;p.restorable=NO;
+    p.title=self.activeText?@"海窗 · 鱼群传信":@"海窗 · 鱼群报时";p.releasedWhenClosed=NO;p.restorable=NO;
     p.opaque=NO;p.backgroundColor=NSColor.clearColor;p.hasShadow=NO;
     p.ignoresMouseEvents=YES;p.hidesOnDeactivate=NO;p.animationBehavior=NSWindowAnimationBehaviorNone;
     // Never activate the app or restore a previous window. The user may
@@ -408,9 +419,37 @@ static NSImage *crabThumbnail(int look){
 }
 -(void)clockFrame:(NSTimer*)timer{
     double elapsed=CACurrentMediaTime()-self.clockStart;
+    if(self.activeText)elapsed*=1.25;
     if(elapsed>=SHOAL_SECONDS){[self nextClockScreen];return;}
     ClockView *v=(ClockView*)self.clockPanel.contentView;
     v.elapsed=elapsed;v.needsDisplay=YES;
+}
+-(void)openLetters:(id)sender{
+    if(!self.letters){
+        self.letters=[LetterWindow new];
+        __weak OceanApp *owner=self;
+        self.letters.play=^BOOL(NSString *s){return [owner playLetter:s];};
+        self.letters.cancel=^{if(owner.activeText)[owner endClock];};
+    }
+    [NSApp activateIgnoringOtherApps:YES];
+    [self.letters showWindow:nil];
+}
+-(BOOL)playLetter:(NSString*)text{
+    if(self.clockPanel || !self.panel.visible || self.paused || self.asleep || !NSScreen.screens.count)return NO;
+    if(text.length>LETTER_MAX)return NO;
+    unichar chars[LETTER_MAX];LetterPages pages;
+    [text getCharacters:chars range:NSMakeRange(0,text.length)];
+    if(!splitLetter(&pages,chars,(int)text.length))return NO;
+    NSMutableArray *masks=[NSMutableArray array];
+    for(int i=0;i<pages.count;i++){
+        NSUInteger n=0;while(pages.lines[i][n])n++;
+        NSData *mask=letterMask([NSString stringWithCharacters:pages.lines[i] length:n]);
+        if(!mask)return NO;
+        [masks addObject:mask];
+    }
+    self.remainingText=masks.objectEnumerator;
+    [self beginPlayback];
+    return self.clockPanel!=nil;
 }
 -(void)startClock:(int)hour minute:(int)minute chase:(BOOL)chase{
     [self endClock];
@@ -430,9 +469,12 @@ static NSImage *crabThumbnail(int look){
         nextVisit(arc4random(),(int)[self.prefs integerForKey:@"lastShoal"]);
     self.clockScreens=screens.objectEnumerator;
     self.clockHour=hour;self.clockMinute=minute;
+    [self beginPlayback];
+    if(self.clockPanel && !chase)[self.prefs setInteger:self.visit.species forKey:@"lastShoal"];
+}
+-(void)beginPlayback{
     [self nextClockScreen];
     if(!self.clockPanel)return;
-    if(!chase)[self.prefs setInteger:self.visit.species forKey:@"lastShoal"];
     self.clockTimer=[NSTimer timerWithTimeInterval:1./30 target:self selector:@selector(clockFrame:) userInfo:nil repeats:YES];
     [NSRunLoop.mainRunLoop addTimer:self.clockTimer forMode:NSRunLoopCommonModes];
 }
@@ -449,7 +491,7 @@ static NSImage *crabThumbnail(int look){
 -(void)toggleClock:(id)sender{
     self.hourly=!self.hourly;
     [self.prefs setBool:self.hourly forKey:@"hourlyShoal"];
-    if(!self.hourly)[self endClock];
+    if(!self.hourly && !self.activeText)[self endClock];
 }
 -(void)checkClock:(time_t)now reset:(BOOL)reset{
     int hour;
@@ -608,6 +650,7 @@ static NSImage *crabThumbnail(int look){
             guest.target=self;guest.tag=CLOCK_JACK;
         }
     }
+    add(@"鱼群传信…",@selector(openLetters:),@"envelope");
     NSMenuItem *width=add(@"横向视野",NULL,@"arrow.left.and.right");
     NSMenu *ratios=[[NSMenu alloc] initWithTitle:@"横向视野"];
     width.enabled=YES;width.submenu=ratios;

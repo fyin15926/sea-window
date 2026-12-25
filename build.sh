@@ -17,11 +17,19 @@ done
 iconutil -c icns "$icons" -o "$app/Resources/Ocean.icns"
 cp Info.plist "$app/Info.plist"
 ditto --norsrc --noextattr guide "$app/Resources/guide"
-compile -fobjc-arc App.m build/Engine.o build/ShoalClock.o -framework Cocoa -framework QuartzCore -framework WebKit -o "$app/MacOS/SeaWindow"
+compile -fobjc-arc LetterWindow.m App.m build/Engine.o build/ShoalClock.o -framework Cocoa -framework QuartzCore -framework WebKit -o "$app/MacOS/SeaWindow"
+(
+    cd link
+    for arch in arm64 amd64; do
+        CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -buildvcs=false -trimpath -ldflags="-s -w" -o "../build/SeaLink-$arch" .
+    done
+)
+lipo -create build/SeaLink-{arm64,amd64} -output "$app/MacOS/SeaLink"
+codesign --force --sign - "$app/MacOS/SeaLink"
 codesign --force --sign - "build/海窗.app"
 codesign --verify --strict --deep "build/海窗.app"
 if [[ " $* " == *" --test "* ]];then
     compile -DHOST SpeciesTests.c -framework CoreGraphics -o build/species-tests
     compile CrabTests.c -framework CoreGraphics -o build/crab-tests
-    compile -fobjc-arc -DTESTING App.m build/Engine.o build/ShoalClock.o -framework Cocoa -framework QuartzCore -framework WebKit -framework ImageIO -o build/test
+    compile -fobjc-arc -DTESTING LetterWindow.m App.m build/Engine.o build/ShoalClock.o -framework Cocoa -framework QuartzCore -framework WebKit -framework ImageIO -o build/test
 fi

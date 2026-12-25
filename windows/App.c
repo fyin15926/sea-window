@@ -14,6 +14,7 @@
 #include "../Engine.h"
 #include "../ShoalClock.h"
 #include "Raster.h"
+#include "../LetterMask.h"
 #include "growth.h"
 
 static const WCHAR className[]=L"SeaWindow.Ocean";
@@ -21,7 +22,7 @@ static const WCHAR key[]=L"Software\\SeaWindow";
 static const GUID displayState={0x6fe69556,0x704a,0x47a0,{0x8f,0x24,0xc2,0x8d,0x93,0x6f,0xda,0x47}};
 enum { TRAY=WM_APP+1, REOPEN, ANIMATE=1, CLOCK_TIMER=2 };
 enum { GIVE=1, NAP, HORSE, PIN, GLASS, PASS, CORNER, NEXT, PAUSE, TOGGLE, QUIT,
-       GUIDE, HOURLY, PREVIEW, WIDTH=100, HEIGHT=200, LOOK=300, ENTRY=400 };
+       GUIDE, HOURLY, PREVIEW, LETTERS, WIDTH=100, HEIGHT=200, LOOK=300, ENTRY=400 };
 static const int ratios[]={1,2,3,5,0},heights[]={144,180,240,320,434,560};
 typedef struct { int x,y,w,h; } Box;
 typedef struct { Box box; DWORD top,glass,pass,progress; } Settings;
@@ -69,6 +70,8 @@ static struct {
 static struct {
     RECT *screens;
     int count,next,hour,minute;
+    BOOL letter;
+    LetterPages pages;
 } tour;
 static BOOL CALLBACK collectScreen(HMONITOR monitor,HDC dc,LPRECT bounds,LPARAM unused){
     MONITORINFO info={.cbSize=sizeof(info)};
@@ -106,9 +109,10 @@ static BOOL paintBand(double t){
     BLENDFUNCTION blend={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
     return UpdateLayeredWindow(band.hwnd,NULL,&band.pos,&band.size,band.dc,&origin,0,&blend,ULW_ALPHA);
 }
-static BOOL openBand(RECT r){
+static BOOL openBand(RECT r,const unsigned char *mask){
     int w=r.right-r.left;
-    ShoalClock *s=newShoal(w,r.bottom-r.top,tour.hour,tour.minute,visit);
+    ShoalClock *s=mask?newLetterShoal(w,r.bottom-r.top,mask,(ShoalVisit){GetTickCount(),CLOCK_FUSILIER,0}):
+                      newShoal(w,r.bottom-r.top,tour.hour,tour.minute,visit);
     if(!s)return FALSE;
     int h=shoalHeight(s);
     band.pos=(POINT){r.left,r.top+(r.bottom-r.top-h)/2};
@@ -129,14 +133,25 @@ static BOOL openBand(RECT r){
     if(!testing)ShowWindow(band.hwnd,SW_SHOWNOACTIVATE);
     return TRUE;
 }
+static BOOL nextPage(void){
+    if(tour.pages.next>=tour.pages.count)return FALSE;
+    unsigned char *mask=letterMask(tour.pages.lines[tour.pages.next++]);
+    if(!mask)return FALSE;
+    RECT primary={0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+    BOOL ok=openBand(primary,mask);
+    free(mask);
+    return ok;
+}
 static void nextClockScreen(void){
     closeBand();
-    while(tour.next<tour.count)if(openBand(tour.screens[tour.next++]))return;
+    if(tour.letter && nextPage())return;
+    while(tour.next<tour.count)if(openBand(tour.screens[tour.next++],NULL))return;
     endClock();
 }
 static void clockFrame(void){
     if(!band.hwnd)return;
     double t=(GetTickCount64()-band.start)*.001;
+    if(tour.letter)t*=1.25;
     if(t>=SHOAL_SECONDS || !paintBand(t))nextClockScreen();
 }
 static void startClock(int hour,int minute){
@@ -156,6 +171,14 @@ static void startClock(int hour,int minute){
     }
     if(band.hwnd && !testing && !SetTimer(window,CLOCK_TIMER,33,NULL))endClock();
 }
+static BOOL playLetter(const WCHAR *text){
+    if(band.hwnd||hidden||paused||asleep)return FALSE;
+    if(!splitLetter(&tour.pages,text,(int)wcslen(text)))return FALSE;
+    tour.letter=TRUE;
+    if(!nextPage()||(!testing&&!SetTimer(window,CLOCK_TIMER,33,NULL))){endClock();return FALSE;}
+    return TRUE;
+}
+#include "Letters.inc"
 static Box fit(Box b){
     RECT r=workArea(nearest(b));
     b.h=clamp(b.h,128,min(780,min(r.bottom-r.top,r.right-r.left)));
@@ -353,9 +376,10 @@ static void action(UINT cmd){
             hourly=!hourly;
             DWORD value=hourly;
             if(!testing)RegSetKeyValueW(HKEY_CURRENT_USER,key,L"HourlyShoal",REG_DWORD,&value,sizeof(value));
-            if(!hourly)endClock();
+            if(!hourly&&!tour.letter)endClock();
             return;
         }
+        case LETTERS:openLetters();return;
         case PREVIEW:{
             SYSTEMTIME now;GetLocalTime(&now);
             startClock(now.wHour,now.wMinute);return;
@@ -452,6 +476,7 @@ static void menu(POINT pt){
         if(visit.trevally)AppendMenuW(chime,0,ENTRY+CLOCK_JACK,L"过客 · 蓝鳍鲹");
     }
     AppendMenuW(root,MF_POPUP,(UINT_PTR)chime,L"鱼群报时");
+    AppendMenuW(root,0,LETTERS,L"鱼群传信…");
     for(unsigned i=0;i<ARRAYSIZE(ratios);i++){
         int n=ratios[i],w=n?b.h*n:r.right-r.left;
         swprintf(text,96,L"%d : 1",n);
@@ -578,6 +603,7 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             return TRUE;
         case WM_QUERYENDSESSION: saveSettings();return TRUE;
         case WM_DESTROY:
+            if(letters)DestroyWindow(letters);
             endClock();
             KillTimer(hwnd,ANIMATE);
             if(power)UnregisterPowerSettingNotification(power);
@@ -597,6 +623,11 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 // Exercise a real but hidden layered HWND in Windows CI, without touching
 // the user's settings, tray icon or an already running instance.
 static int smokeTest(void){
+    if(!playLetter(L"你好") || !tour.letter || !paintBand(5) || IsWindowVisible(band.hwnd))return 21;
+    endClock();
+    if(!CreateDialogParamW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(105),NULL,letterDialog,0))return 22;
+    if(!GetDlgItem(letters,LETTER_BOX)||IsWindowEnabled(GetDlgItem(letters,SEND_LETTER)))return 23;
+    DestroyWindow(letters);
     startClock(15,0);
     LONG_PTR flags=WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED;
     if(!band.hwnd || (GetWindowLongPtrW(band.hwnd,GWL_EXSTYLE)&flags)!=flags ||
@@ -703,6 +734,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE previous,LPSTR args,int mode){
     schedule();
     MSG msg;
     while(GetMessageW(&msg,NULL,0,0)>0){
+        if(letters&&IsDialogMessageW(letters,&msg))continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

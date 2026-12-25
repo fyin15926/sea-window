@@ -18,3 +18,15 @@ ShoalClock *newShoal(int width,int height,int hour,int minute,ShoalVisit visit);
 int shoalHeight(const ShoalClock *s);
 void drawShoal(ShoalClock *s,double elapsed,uint32_t *pixels);
 void freeShoal(ShoalClock *s);
+
+// Text masks are local, top-down grayscale. Only the text travels over the wire.
+enum { LETTER_W=960, LETTER_H=288 };
+ShoalClock *newLetterShoal(int width,int height,const unsigned char *mask,ShoalVisit visit);
+
+// UTF-16 BMP only. Up to 24 columns, displayed in chunks of eight.
+enum { LETTER_PAGES=4, LETTER_COLUMNS=8, LETTER_MAX=24 };
+typedef struct {
+    uint16_t lines[LETTER_PAGES][LETTER_COLUMNS+1];
+    int count, next;
+} LetterPages;
+int splitLetter(LetterPages *pages,const uint16_t *text,int length);

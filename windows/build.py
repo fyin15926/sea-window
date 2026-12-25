@@ -70,6 +70,9 @@ def main():
     run(*cc, *renderer, "ShoalClock.c", "windows/App.c", "build/SeaWindow.res", "-Wl,--subsystem,windows",
         "-luser32", "-lgdi32", "-lshell32", "-ladvapi32", "-o", "build/SeaWindow.exe")
     verify_gui(full)
+    link = EXE.with_name("SeaLink.exe")
+    subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", str(link), "."],
+                   cwd=ROOT / "link", env=dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0"), check=True)
     if options.test:
         # The two engine suites include Engine.c and use assert for test actions.
         for name, sources in (("crab-tests", ["CrabTests.c", "windows/Raster.c"]),
@@ -87,6 +90,7 @@ def main():
     archive = EXE.with_name("SeaWindow-Windows-x64.zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
         bundle.write(EXE, EXE.name)
+        bundle.write(link, link.name)
     print(archive)
 
 

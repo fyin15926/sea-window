@@ -4,13 +4,15 @@
 
 ![黄尾乌尾鮗躲开蓝鳍鲹的追逐，重新聚拢排成 18:00](鱼群报时.gif)
 
-**[下载 Mac 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.9-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
+**[下载 Mac 1.10 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows 1.10 x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.10/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
 
 **海窗原生 Windows 版**由 [@9iliudar](https://github.com/9iliudar) 开发，感谢他通过 [PR #1](https://github.com/fyin15926/sea-window/pull/1) 把海窗带到 Windows 桌面！
 
-支持 macOS 13 及以上（Apple 芯片和 Intel）及 Windows 10/11 x64（试用版）。两个平台共用字符笔画和模拟逻辑，离线运行，无需连接开发板或安装额外运行环境。
+支持 macOS 13 及以上（Apple 芯片和 Intel）及 Windows 10/11 x64（试用版）。两个平台共用字符笔画和模拟逻辑，鱼缸、图鉴和整点报时可离线运行。「鱼群传信」由双方主动开启，需要互联网。
 
-**1.9 新增[鱼群报时](#鱼群报时)**　右键海窗，打开「鱼群报时」，点「立即预览」。三种鱼群随机轮换，有时还会引来一条追赶它们的大鱼。
+**1.10 新增「鱼群传信」**　右键海窗，打开「鱼群传信」，写一句「今晚一起去看海吗」，点「本机预览」。想发给朋友？两边都装好 1.10，按下方说明配对，鱼群就会在对方的主屏上拼出这句话。
+
+**[鱼群报时](#鱼群报时)**　右键海窗，打开「鱼群报时」，点「立即预览」。三种鱼群随机轮换，有时还会引来一条追赶它们的大鱼。
 
 ![海窗运行画面，青蓝和紫色的鱼群游过海草、珊瑚和螃蟹](桌面海窗.gif)
 
@@ -20,15 +22,15 @@
 
 ### Windows x64（试用版）
 
-1. **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.9-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)**，适用于 Windows 10 / 11 x64。压缩包内含程序、中文使用指南和独立离线图鉴。[试用版说明与反馈](https://github.com/fyin15926/sea-window/releases/tag/v1.9-windows-beta.1)
-2. 解压到任意可写目录，双击 `SeaWindow.exe`。应用不需要管理员权限，未做商业代码签名。
+1. **[下载 Windows 1.10 x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.10/SeaWindow-Windows-x64-Beta1.zip)**，适用于 Windows 10 / 11 x64。压缩包内含程序、传信说明和独立离线图鉴。[试用版说明与反馈](https://github.com/fyin15926/sea-window/releases/tag/v1.10)
+2. 完整解压到可写目录，让 `SeaLink.exe` 和 `SeaWindow.exe` 留在一起，双击 `SeaWindow.exe`。应用不需要管理员权限，未做商业代码签名。
 3. 单击任务栏通知区域的海窗图标打开菜单。隐藏或启用鼠标穿透后也可重新双击 EXE，找回窗口并取消穿透。
 4. 「生物对照图鉴」和「此刻的海窗」中的生物条目会用默认浏览器打开随 EXE 内置的离线图鉴。提取到 `%LOCALAPPDATA%\SeaWindow` 的图鉴文件可随时删除。
-5. 卸载时从托盘菜单退出，再删除 EXE。窗口位置、偏好和成长记录仅保存在当前用户的 `HKEY_CURRENT_USER\Software\SeaWindow` 下，删除 EXE 不会重置存档。
+5. 卸载时从托盘菜单退出，再删除解压后的文件。窗口位置、偏好和成长记录仅保存在当前用户的 `HKEY_CURRENT_USER\Software\SeaWindow` 下，删除 EXE 不会重置存档。
 
 ### macOS
 
-1. 下载上面的 ZIP，解压后将「海窗」拖到「应用程序」文件夹。压缩包里还附有中文使用指南和单文件版生物对照图鉴。
+1. 下载上面的 ZIP，解压后将「海窗」拖到「应用程序」文件夹。压缩包里还附有传信说明和单文件版生物对照图鉴。
 2. 双击打开，在屏幕右下角找到海窗。点屏幕顶部菜单栏的小螃蟹即可管理浮窗。
 3. 当前版本使用本地签名，未经 Apple 公证。如果 macOS 提示无法验证开发者，请先确认来源可信，再参考 [Apple 的打开说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)。
 
@@ -36,6 +38,7 @@
 
 | 想做什么 | 怎么操作 |
 | --- | --- |
+| 鱼群传信 | 右键打开「鱼群传信」，可在本机预览或和朋友配对互发 |
 | 鱼群报时 | 右键打开「鱼群报时」，可切换「整点自动报时」或点「立即预览」 |
 | 投喂 | 在螃蟹左边或右边单击，星星落向那一侧。小鱼也可能抢先吃掉它 |
 | 移动和缩放 | 拖画面中间移动，拖左右边缘调宽，拖右下角等比缩放 |
@@ -45,6 +48,17 @@
 | 和螃蟹互动 | 右键查看当前品种的专属动作，也可以选择「唤海马」 |
 | 让画面融入桌面 | 切换「透明背景」「保持置顶」「鼠标穿透」 |
 | 找回窗口或退出 | 点 Mac 菜单栏或 Windows 系统托盘的图标，可以取消穿透、移回右下角或退出 |
+
+## 鱼群传信
+
+双方都需要带「鱼群传信」的版本。右键海窗，点「鱼群传信」。只想看效果时直接输入短句，点「本机预览」，无需联网。
+
+1. 一方点「生成配对码」，复制后私发给另一方，10 分钟内有效。另一方粘贴后点「请求配对」。
+2. 通过原有聊天渠道核对双方看到的 6 位数字。相同且确认是认识的人，由生成码的一方确认配对。不同请断开。
+3. 两边均可发送。每封最多 12 个汉字或 24 个英文字符，长句分段显示。鱼群会在接收方主屏自动拼出文字，动画窗口不接收键盘焦点。回执表示对方开始播放，不表示对方读过。海窗隐藏、暂停、休眠或当前有动画时不会排队补播。
+4. 双方需同时在线。最小化传信窗口可以继续收信。关闭窗口、断开或退出会结束配对，每次重新生成新码。屏幕共享时请先断开。
+
+配对和传信通过 [ntfy.sh](https://docs.ntfy.sh/privacy/) 中转。服务可见 IP、时间和随机频道名。使用 Go 标准库的 X25519、HKDF 和 AES-GCM 在设备端完成密钥协商和消息加密。配对码、会话密钥和消息不写入海窗存档。程序请求中转服务不缓存消息、不转发到 Firebase。仅限信任的双方试用，避免发送敏感信息。
 
 ## 鱼群报时
 
@@ -90,14 +104,14 @@
 
 ### Windows x64
 
-需要 Python 3.9+ 和 [Zig 0.14.1](https://ziglang.org/download/)，把 `zig` 加入 PATH。在仓库根目录执行：
+需要 Go 1.24+、Python 3.9+ 和 [Zig 0.14.1](https://ziglang.org/download/)，把 `zig` 加入 PATH。在仓库根目录执行：
 
 ```powershell
 python -B windows/build.py --test
 .\build\SeaWindow.exe
 ```
 
-产物为 `build/SeaWindow-Windows-x64.zip`，只打包 EXE，不带测试程序或个人成长快照。也可以从其他系统交叉编译；如需独立资源编译器，可传 `--rc 路径` 指向兼容 rc 的可执行文件。
+产物为 `build/SeaWindow-Windows-x64.zip`，包含 SeaWindow.exe 和传信助手 SeaLink.exe，请保持两个文件在同一个目录。也可以从其他系统交叉编译；如需独立资源编译器，可传 `--rc 路径` 指向兼容 rc 的可执行文件。
 
 只有在 Windows 上，`--test` 才会实际运行物种与螃蟹行为测试、像素与动画测试和隐藏分层窗口自测。自测不会读写用户的注册表存档。发布前请在 Windows 桌面验证：
 
@@ -109,7 +123,7 @@ python -B windows/build.py --test
 
 ### macOS
 
-在安装了 Xcode Command Line Tools 和 Python 3 的 Mac 上运行以下命令。构建脚本只使用系统工具和 Python 标准库。
+在安装了 Xcode Command Line Tools、Go 1.24+ 和 Python 3 的 Mac 上运行以下命令。传信助手只使用 Go 标准库。可在 link 目录执行 `go test ./...` 离线检查配对和短句校验。
 
 ```bash
 git clone https://github.com/fyin15926/sea-window.git
@@ -133,6 +147,7 @@ bash build.sh --share --test
 
 ## 代码导览
 
+- [link](link) 提供按需启动的传信助手，[Mac 传信窗口](LetterWindow.m) 和 [Windows 传信窗口](windows/Letters.inc) 通过本机管道与它通信。
 - [App.m](App.m) 管理原生浮窗、菜单栏和偏好设置。
 - [ShoalClock.c](ShoalClock.c) 控制整点检测、报时鱼种选择、追逐与避让，以及时间数字的编队绘制。
 - [Engine.c](Engine.c) 管理模拟、海窗宽度和字符绘制回调，Mac 端使用 Core Graphics。

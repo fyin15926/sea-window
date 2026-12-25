@@ -67,6 +67,28 @@ int main(void){@autoreleasepool{
     assert(hourCrossed(&w,top+10801,0,&hour) && hour==3);
     NSMenu *chime=[m itemWithTitle:@"鱼群报时"].submenu;
     assert(chime.numberOfItems==2 && [chime itemAtIndex:0].state==NSControlStateValueOn);
+    assert([m itemWithTitle:@"鱼群传信…"].action==@selector(openLetters:));
+    assert(![app playLetter:@"隐藏"]);
+    [app show];
+    assert([app playLetter:@"生日快乐"]);
+    assert(app.activeText && !app.clockPanel.canBecomeKeyWindow && app.clockPanel.ignoresMouseEvents);
+    assert(NSEqualRects(app.clockPanel.screen.frame,NSScreen.screens.firstObject.frame));
+    assert(![app playLetter:@"正在播放"]);
+    app.clockStart=CACurrentMediaTime()-5;
+    [app clockFrame:nil];
+    assert(countPixels(raster(app.clockPanel.contentView,1140))>5000);
+    app.clockStart-=SHOAL_SECONDS;
+    [app clockFrame:nil];
+    assert(!app.activeText && !app.clockPanel);
+    assert([app playLetter:@"今天一起去看海吗"]);
+    app.clockStart-=9;[app clockFrame:nil];
+    assert([app.activeText isEqual:letterMask(@"去看海吗")]);
+    [app endClock];
+    assert(![app playLetter:@"一二三四五六七八九十甲乙丙"]);
+    assert([app playLetter:@"HI!"]);
+    [app sleep:nil];assert(!app.activeText && !app.clockPanel);
+    [app.panel orderOut:nil];[app wake:nil];
+    puts("PASS letter mask, busy, primary only, no activation, sleep cleanup");
     NSRect oldBox=app.panel.frame;
     uint32_t oldGrowth=growth();
     // Exercise a real text responder offscreen. Keep a partially composed

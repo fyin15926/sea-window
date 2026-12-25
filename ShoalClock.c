@@ -30,7 +30,7 @@ static const Point paths[][23]={
     {{0,-3},{-35,-13},{-51,-32},{-53,-60},{-44,-87},{-24,-100},{5,-103},{34,-96},{50,-78},{53,-50},{45,-25},{24,-9},{0,-3},{-36,9},{-55,33},{-56,67},{-39,92},{-8,103},{25,100},{51,80},{56,44},{42,15},{0,-3}}
 };
 static const int lengths[]={16,4,13,18,4,13,18,7,23};
-enum { TONES=7, TAILS=3, LIMIT=210, PODS=4 };
+enum { TONES=7, TAILS=3, LIMIT=2880, PODS=4 };
 typedef struct { double delay,duration,behind,offset,phase,depth; } Route;
 typedef struct {
     Point goal;
@@ -40,7 +40,7 @@ typedef struct {
 } Fry;
 typedef struct { int w,h; uint32_t *pixels; } Sprites;
 struct ShoalClock {
-    int width,height,dir,count;
+    int width,height,dir,count,letter;
     ShoalVisit visit;
     double strike,level,intercept;
     double scale,phase;
@@ -244,11 +244,11 @@ static void arrange(ShoalClock *s,int leaving,unsigned *seed){
         double stride=11+2*noise(seed);
         for(int i=start;i<end;i++){
             int k=i-start;
-            double fraction=(double)k/(end-start-1);
+            double fraction=end-start>1?(double)k/(end-start-1):0;
             Fry *f=&s->fish[order[i]];
             // Narrow nose, a thick middle, and a few stragglers.
             double width=pow(sin(3.14159*fraction),.56);
-            double behind=k*stride+43*fraction*fraction*fraction+6*noise(seed);
+            double behind=k*stride*(s->letter?fmin(1,45./(end-start)):1)+43*fraction*fraction*fraction+6*noise(seed);
             double cross=sin(k*2.4+phase)*width*(20+6*noise(seed));
             Route *r=leaving?&f->out:&f->in;
             *r=(Route){wait,period+.47*fraction+.06*noise(seed),behind,cross,phase,center};
@@ -258,7 +258,7 @@ static void arrange(ShoalClock *s,int leaving,unsigned *seed){
 }
 
 static void planHunt(ShoalClock *s);
-ShoalClock *newShoal(int width,int height,int hour,int minute,ShoalVisit visit){
+static ShoalClock *create(int width,int height,int hour,int minute,ShoalVisit visit,const unsigned char *mask){
     if(width<1 || height<1 || hour<0 || hour>=24 || minute<0 || minute>=60)return NULL;
     ShoalClock *s=calloc(1,sizeof(*s));
     if(!s)return NULL;
@@ -271,16 +271,36 @@ ShoalClock *newShoal(int width,int height,int hour,int minute,ShoalVisit visit){
     s->level=-36+92*noise(&seed);
     s->dir=(seed&1)?1:-1;
     s->phase=noise(&seed)*6.28;
-    int number[]={hour/10,hour%10,minute/10,minute%10};
-    for(int j=0;j<4;j++)numeral(s,number[j],j,&seed);
-    for(int j=-1;j<=1;j+=2)for(int r=-1;r<=1;r++)
-        recruit(s,(Point){0,j*45+r*13.8},4,&seed);
-    // Keep junctions connected. Add individual spacing only after matching
-    // all strokes, so a drifting neighbour cannot erase part of a numeral.
-    for(int i=0;i<s->count;i++){
-        Point *p=&s->fish[i].goal;
-        p->x+=4.1*sin(p->y*.089+s->phase+p->x*.011)+(noise(&seed)-.5)*5.6;
-        p->y+=(noise(&seed)-.5)*2.8;
+    if(mask){
+        // One small fish per occupied cell. Use the ink centroid so thin
+        // diagonals survive and neighbouring strokes remain separated.
+        s->letter=1;
+        for(int y=0;y<LETTER_H;y+=8)for(int x=0;x<LETTER_W;x+=12){
+            int mass=0,mx=0,my=0;
+            for(int j=0;j<8;j++)for(int i=0;i<12;i++){
+                int v=mask[(y+j)*LETTER_W+x+i];
+                mass+=v;mx+=v*i;my+=v*j;
+            }
+            if(mass<255*17)continue;
+            Fry *f=&s->fish[s->count++];
+            f->goal=(Point){x+3+.5*mx/mass-LETTER_W/2,y+2+.5*my/mass-LETTER_H/2};
+            f->phase=noise(&seed)*6.283;f->beat=9+noise(&seed)*4;
+            f->size=.395+.038*noise(&seed);
+            f->tone=(int)(y*3./LETTER_H+noise(&seed));
+        }
+        if(!s->count){free(s);return NULL;}
+    }else{
+        int number[]={hour/10,hour%10,minute/10,minute%10};
+        for(int j=0;j<4;j++)numeral(s,number[j],j,&seed);
+        for(int j=-1;j<=1;j+=2)for(int r=-1;r<=1;r++)
+            recruit(s,(Point){0,j*45+r*13.8},4,&seed);
+        // Keep junctions connected. Add individual spacing only after matching
+        // all strokes, so a drifting neighbour cannot erase part of a numeral.
+        for(int i=0;i<s->count;i++){
+            Point *p=&s->fish[i].goal;
+            p->x+=4.1*sin(p->y*.089+s->phase+p->x*.011)+(noise(&seed)-.5)*5.6;
+            p->y+=(noise(&seed)-.5)*2.8;
+        }
     }
     arrange(s,0,&seed);
     arrange(s,1,&seed);
@@ -293,6 +313,13 @@ ShoalClock *newShoal(int width,int height,int hour,int minute,ShoalVisit visit){
         freeShoal(s);return NULL;
     }
     return s;
+}
+ShoalClock *newShoal(int width,int height,int hour,int minute,ShoalVisit visit){
+    return create(width,height,hour,minute,visit,NULL);
+}
+ShoalClock *newLetterShoal(int width,int height,const unsigned char *mask,ShoalVisit visit){
+    visit.trevally=0;
+    return mask?create(width,height,0,0,visit,mask):NULL;
 }
 int shoalHeight(const ShoalClock *s){return s?s->height:0;}
 void freeShoal(ShoalClock *s){if(s){free(s->school.pixels);free(s->hunter.pixels);free(s);}}
@@ -392,7 +419,7 @@ static Point course(const ShoalClock *s,const Fry *f,double t){
     }
     double drift=t-SHOAL_SECONDS*.5;
     double ripple=f->goal.x*.013*s->dir+f->goal.y*.009-t*2.45+s->phase;
-    double aim=f->goal.y+4*sin(ripple)+1.7*sin(f->phase+t*2.8);
+    double aim=f->goal.y+4*sin(ripple)+(s->letter?.38:1.7)*sin(f->phase+t*2.8);
     double glide=17*drift+2*sin(t*3+f->phase)+4*sin(ripple*.8);
     return (Point){x*dir+s->dir*glide*(1-passing),y*passing+aim*(1-passing)};
 }
@@ -462,7 +489,7 @@ static void giveWay(Point *p,const ShoalClock *s,const double *sizes){
 // shadows first, so one fish never dims its neighbour or its bright rim.
 static void shade(const ShoalClock *s,uint32_t *pixels,Point p,double strength){
     double cx=s->width*.5+p.x*s->scale,cy=s->height*.5+p.y*s->scale;
-    double rx=27*s->scale,ry=18*s->scale;
+    double rx=(s->letter?14:27)*s->scale,ry=(s->letter?10:18)*s->scale;
     int left=(int)fmax(0,cx-rx),right=(int)fmin(s->width,cx+rx+1);
     int top=(int)fmax(0,cy-ry),bottom=(int)fmin(s->height,cy+ry+1);
     for(int y=top;y<bottom;y++){
@@ -492,7 +519,7 @@ void drawShoal(ShoalClock *s,double t,uint32_t *pixels){
             sizes[i]=scale*f->size;
             if(j==1)lens[i]=scale;
         }
-        giveWay(path[j],s,sizes);
+        if(!s->letter)giveWay(path[j],s,sizes);
     }
     double shadow=.18*smooth((fmin(t,SHOAL_SECONDS-t)-2.35)/1.24);
     for(int i=0;i<s->count;i++){
@@ -528,4 +555,43 @@ void drawShoal(ShoalClock *s,double t,uint32_t *pixels){
         double size=.65+.26*(1-smooth(fabs(t-s->strike)/1.27));
         putFish(s,&s->hunter,pixels,jackAt(s,t),tilt,size,0,(int)round(1+kick),0);
     }
+}
+
+int splitLetter(LetterPages *pages,const uint16_t *text,int length){
+    *pages=(LetterPages){0};
+    if(!text || length<=0 || length>LETTER_MAX)return 0;
+    int total=0;
+    for(int i=0;i<length;i++){
+        uint16_t c=text[i];
+        if(c>=32&&c<=126)total++;
+        else if(c>=0x4e00&&c<=0x9fff)total+=2;
+        else{
+            static const uint16_t allowed[]={0xff0c,0x3002,0xff01,0xff1f,0x3001,0xff1a,0xff1b,
+                                            0x2014,0x2026,0x300a,0x300b,0xff08,0xff09};
+            size_t n=0;while(n<sizeof(allowed)/sizeof(*allowed)&&allowed[n]!=c)n++;
+            if(n==sizeof(allowed)/sizeof(*allowed))return 0;
+            total+=2;
+        }
+    }
+    if(total>LETTER_MAX)return 0;
+    // Balance the pages so a five-character greeting ends with two
+    // characters. Never split a wide glyph at the edge of the mask.
+    int i=0;
+    while(i<length){
+        while(i<length && text[i]==' '){i++;total--;}
+        if(i==length)break;
+        if(pages->count>=LETTER_PAGES)return 0;
+        int parts=(total+LETTER_COLUMNS-1)/LETTER_COLUMNS;
+        int target=(total+parts-1)/parts;
+        int width=0,n=0;
+        uint16_t *line=pages->lines[pages->count++];
+        while(i<length && width<target){
+            int cost=text[i]>126?2:1;
+            if(width+cost>LETTER_COLUMNS)break;
+            line[n++]=text[i++];width+=cost;
+        }
+        total-=width;
+        while(n&&line[n-1]==' ')line[--n]=0;
+    }
+    return pages->count;
 }
