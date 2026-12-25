@@ -2,7 +2,18 @@
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
 #import "Engine.h"
+#import "ShoalClock.h"
 #import "growth.h"
+
+// A command-line preview must never start a second AppKit event loop while
+// the aquarium is running. Only accept these two playback requests, no payload.
+static NSString *const ClockRequest=@"local.prism.SeaWindow.preview";
+static NSString *const ChaseRequest=@"local.prism.SeaWindow.chase";
+static NSString *previewRequest(void){
+    NSArray *args=NSProcessInfo.processInfo.arguments;
+    if([args containsObject:@"--clock-chase"])return ChaseRequest;
+    return [args containsObject:@"--clock"]?ClockRequest:nil;
+}
 
 static CGFloat clamp(CGFloat v, CGFloat a, CGFloat b){return MAX(a,MIN(v,b));}
 static NSScreen *nearestScreen(NSPoint pt){
@@ -72,6 +83,43 @@ static NSImage *crabThumbnail(int look){
     }
     return portraits[look];
 }
+// Independent, short-lived transparent strip. It never changes the aquarium's
+// frame, simulation, placement or input settings.
+@interface ClockView : NSView {
+    ShoalClock *shoal;
+    CGContextRef buffer;
+}
+@property(nonatomic) double elapsed;
+-(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit;
+@end
+@implementation ClockView
+-(BOOL)acceptsFirstResponder{return NO;}
+-(BOOL)needsPanelToBecomeKey{return NO;}
+-(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit{
+    if(!(self=[super initWithFrame:NSZeroRect]))return nil;
+    CGFloat scale=screen.backingScaleFactor;
+    int w=(int)round(NSWidth(screen.frame)*scale);
+    shoal=newShoal(w,(int)round(NSHeight(screen.frame)*scale),hour,minute,visit);
+    if(!shoal)return nil;
+    int h=shoalHeight(shoal);
+    CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    buffer=CGBitmapContextCreate(NULL,w,h,8,w*4,rgb,kCGImageAlphaPremultipliedFirst|kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(rgb);
+    if(!buffer)return nil;
+    self.frame=NSMakeRect(0,0,NSWidth(screen.frame),h/scale);
+    return self;
+}
+-(void)drawRect:(NSRect)rect{
+    drawShoal(shoal,self.elapsed,CGBitmapContextGetData(buffer));
+    CGImageRef frame=CGBitmapContextCreateImage(buffer);
+    CGContextRef c=NSGraphicsContext.currentContext.CGContext;
+    CGContextSetBlendMode(c,kCGBlendModeCopy);
+    CGContextDrawImage(c,self.bounds,frame);
+    CGImageRelease(frame);
+}
+-(void)dealloc{if(buffer)CGContextRelease(buffer);freeShoal(shoal);}
+@end
+
 @class WindowView;
 @interface OceanApp : NSObject <NSApplicationDelegate,NSMenuDelegate,WKNavigationDelegate>
 @property(nonatomic,strong) NSPanel *panel;
@@ -81,6 +129,14 @@ static NSImage *crabThumbnail(int look){
 @property(nonatomic,strong) NSStatusItem *item;
 @property(nonatomic,strong) NSUserDefaults *prefs;
 @property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) NSPanel *clockPanel;
+@property(nonatomic,strong) NSTimer *clockTimer;
+@property(nonatomic) CFTimeInterval clockStart;
+@property(nonatomic,strong) NSEnumerator<NSScreen*> *clockScreens;
+@property(nonatomic) int clockHour,clockMinute;
+@property(nonatomic) ShoalVisit visit;
+@property(nonatomic) HourWatch watch;
+@property(nonatomic) BOOL hourly;
 @property(nonatomic) BOOL paused,clear,through,pinned,asleep;
 @property(nonatomic) uint32_t lastProgress;
 @property(nonatomic) CFTimeInterval lastTime;
@@ -248,7 +304,8 @@ static NSImage *crabThumbnail(int look){
     [self.prefs setBool:self.pinned forKey:@"top"];
 }
 -(void)setUp:(uint32_t)seed{
-    [self.prefs registerDefaults:@{@"top":@YES,@"growth":@(ORIGINAL_GROWTH)}];
+    [self.prefs registerDefaults:@{@"top":@YES,@"hourlyShoal":@YES,@"growth":@(ORIGINAL_GROWTH)}];
+    self.hourly=[self.prefs boolForKey:@"hourlyShoal"];
     self.pinned=[self.prefs boolForKey:@"top"];
     self.through=[self.prefs boolForKey:@"pass"];
     self.clear=[self.prefs boolForKey:@"clear"];
@@ -297,9 +354,16 @@ static NSImage *crabThumbnail(int look){
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(sleep:) name:NSWorkspaceScreensDidSleepNotification object:nil];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(wake:) name:NSWorkspaceScreensDidWakeNotification object:nil];
     [self show];
+    NSDistributedNotificationCenter *center=NSDistributedNotificationCenter.defaultCenter;
+    NSString *address=@(NSProcessInfo.processInfo.processIdentifier).stringValue;
+    for(NSString *name in @[ClockRequest,ChaseRequest])
+        [center addObserver:self selector:@selector(receivePreview:) name:name object:address
+              suspensionBehavior:NSNotificationSuspensionBehaviorDrop];
+    NSString *request=previewRequest();
+    if(request)[self playPreview:[request isEqualToString:ChaseRequest]];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--guide"])[self fieldGuide:nil];
 }
--(void)applicationDidChangeScreenParameters:(NSNotification*)note{if(self.panel)[self correctFrame];}
+-(void)applicationDidChangeScreenParameters:(NSNotification*)note{[self endClock];if(self.panel)[self correctFrame];}
 -(BOOL)applicationShouldHandleReopen:(NSApplication*)app hasVisibleWindows:(BOOL)visible{
     if(self.panel){
         self.through=NO;[self applyOptions];[self correctFrame];[self show];
@@ -307,19 +371,102 @@ static NSImage *crabThumbnail(int look){
     return YES;
 }
 -(void)applicationWillTerminate:(NSNotification*)note{
-    [self saveCrab];[self rememberFrame];[self.timer invalidate];
+    [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
+    [self endClock];[self saveCrab];[self rememberFrame];[self.timer invalidate];
 }
 -(void)sleep:(NSNotification*)note{self.asleep=YES;[self saveCrab];[self schedule];}
 -(void)wake:(NSNotification*)note{self.asleep=NO;[self schedule];}
+-(void)endClock{
+    [self.clockTimer invalidate];self.clockTimer=nil;
+    [self.clockPanel orderOut:nil];self.clockPanel=nil;
+    self.clockScreens=nil;
+}
+-(void)nextClockScreen{
+    [self.clockPanel orderOut:nil];self.clockPanel=nil;
+    NSScreen *screen=nil;
+    ClockView *v=nil;
+    while((screen=self.clockScreens.nextObject)){
+        v=[[ClockView alloc] initOn:screen hour:self.clockHour minute:self.clockMinute visit:self.visit];
+        if(v)break;
+    }
+    if(!v){[self endClock];return;}
+    NSRect strip=NSOffsetRect(v.frame,NSMinX(screen.frame),NSMidY(screen.frame)-NSHeight(v.frame)/2);
+    OceanPanel *p=[[OceanPanel alloc] initWithContentRect:strip
+        styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    p.title=@"海窗 · 鱼群报时";p.releasedWhenClosed=NO;p.restorable=NO;
+    p.opaque=NO;p.backgroundColor=NSColor.clearColor;p.hasShadow=NO;
+    p.ignoresMouseEvents=YES;p.hidesOnDeactivate=NO;p.animationBehavior=NSWindowAnimationBehaviorNone;
+    // Never activate the app or restore a previous window. The user may
+    // change editors (or still have marked IME text) during a screen handoff.
+    p.becomesKeyOnlyIfNeeded=YES;p.excludedFromWindowsMenu=YES;
+    p.collectionBehavior=self.panel.collectionBehavior|NSWindowCollectionBehaviorTransient;
+    p.level=NSFloatingWindowLevel+1;
+    p.contentView=v;self.clockPanel=p;
+    self.clockStart=CACurrentMediaTime();
+    [p orderFrontRegardless];
+}
+-(void)clockFrame:(NSTimer*)timer{
+    double elapsed=CACurrentMediaTime()-self.clockStart;
+    if(elapsed>=SHOAL_SECONDS){[self nextClockScreen];return;}
+    ClockView *v=(ClockView*)self.clockPanel.contentView;
+    v.elapsed=elapsed;v.needsDisplay=YES;
+}
+-(void)startClock:(int)hour minute:(int)minute chase:(BOOL)chase{
+    [self endClock];
+    if(self.asleep)return;
+    // The first screen owns the primary menu bar. mainScreen instead
+    // follows the key window. Take one snapshot for the whole round.
+    NSMutableArray<NSScreen*> *screens=[NSMutableArray array];
+    NSMutableSet<NSValue*> *frames=[NSMutableSet set];
+    for(NSScreen *screen in NSScreen.screens){
+        NSValue *frame=[NSValue valueWithRect:screen.frame];
+        if([frames containsObject:frame])continue;
+        [frames addObject:frame];
+        [screens addObject:screen];
+    }
+    if(!screens.count)return;
+    self.visit=chase?(ShoalVisit){arc4random(),CLOCK_FUSILIER,1}:
+        nextVisit(arc4random(),(int)[self.prefs integerForKey:@"lastShoal"]);
+    self.clockScreens=screens.objectEnumerator;
+    self.clockHour=hour;self.clockMinute=minute;
+    [self nextClockScreen];
+    if(!self.clockPanel)return;
+    if(!chase)[self.prefs setInteger:self.visit.species forKey:@"lastShoal"];
+    self.clockTimer=[NSTimer timerWithTimeInterval:1./30 target:self selector:@selector(clockFrame:) userInfo:nil repeats:YES];
+    [NSRunLoop.mainRunLoop addTimer:self.clockTimer forMode:NSRunLoopCommonModes];
+}
+-(void)receivePreview:(NSNotification*)note{
+    if(self.clockPanel || !self.panel.visible || self.paused || self.asleep)return;
+    [self playPreview:[note.name isEqualToString:ChaseRequest]];
+}
+-(void)previewClock:(id)sender{[self playPreview:NO];}
+-(void)playPreview:(BOOL)chase{
+    time_t now=time(NULL);
+    struct tm *local=localtime(&now);
+    if(local)[self startClock:local->tm_hour minute:local->tm_min chase:chase];
+}
+-(void)toggleClock:(id)sender{
+    self.hourly=!self.hourly;
+    [self.prefs setBool:self.hourly forKey:@"hourlyShoal"];
+    if(!self.hourly)[self endClock];
+}
+-(void)checkClock:(time_t)now reset:(BOOL)reset{
+    int hour;
+    if(hourCrossed(&_watch,now,reset,&hour) && self.hourly && !self.clockPanel)
+        [self startClock:hour minute:0 chase:NO];
+}
 -(void)schedule{
     [self.timer invalidate]; self.timer=nil;
-    if(!self.panel.visible || self.paused || self.asleep)return;
+    if(!self.panel.visible || self.paused || self.asleep){[self endClock];return;}
+    [self checkClock:time(NULL) reset:YES];
     self.lastTime=CACurrentMediaTime();
     self.timer=[NSTimer timerWithTimeInterval:0.04 target:self selector:@selector(frame:) userInfo:nil repeats:YES];
     self.timer.tolerance=0.003;
     [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
 }
 -(void)frame:(NSTimer*)timer{
+    [self checkClock:time(NULL) reset:NO];
     double now=CACurrentMediaTime();
     int steps=MAX(1,MIN(3,(int)round((now-self.lastTime)*25.)));
     self.lastTime=now;
@@ -443,6 +590,24 @@ static NSImage *crabThumbnail(int look){
     add(actions[crabLook()],@selector(nap:),@"sparkles");
     add(@"唤海马",@selector(summon:),@"water.waves");
     [m addItem:NSMenuItem.separatorItem];
+    NSMenuItem *chime=add(@"鱼群报时",NULL,@"clock");
+    NSMenu *clockMenu=[[NSMenu alloc] initWithTitle:chime.title];
+    chime.enabled=YES;chime.submenu=clockMenu;
+    NSMenuItem *autoClock=[clockMenu addItemWithTitle:@"整点自动报时" action:@selector(toggleClock:) keyEquivalent:@""];
+    autoClock.target=self;autoClock.state=self.hourly;
+    [clockMenu addItemWithTitle:@"立即预览" action:@selector(previewClock:) keyEquivalent:@""].target=self;
+    if(self.visit.species){
+        [clockMenu addItem:NSMenuItem.separatorItem];
+        NSString *kind=self.visit.species==CLOCK_FUSILIER?@"黄尾乌尾鮗":
+                       self.visit.species==CLOCK_CHROMIS?@"蓝绿雀鲷":@"飞鱼";
+        NSMenuItem *fish=[clockMenu addItemWithTitle:[@"最近报时 · " stringByAppendingString:kind]
+                                      action:@selector(fieldGuide:) keyEquivalent:@""];
+        fish.target=self;fish.tag=self.visit.species;
+        if(self.visit.trevally){
+            NSMenuItem *guest=[clockMenu addItemWithTitle:@"过客 · 蓝鳍鲹" action:@selector(fieldGuide:) keyEquivalent:@""];
+            guest.target=self;guest.tag=CLOCK_JACK;
+        }
+    }
     NSMenuItem *width=add(@"横向视野",NULL,@"arrow.left.and.right");
     NSMenu *ratios=[[NSMenu alloc] initWithTitle:@"横向视野"];
     width.enabled=YES;width.submenu=ratios;
@@ -479,6 +644,17 @@ static NSImage *crabThumbnail(int look){
 #include "Tests.inc"
 #else
 int main(void){@autoreleasepool{
+    NSString *request=previewRequest();
+    if(request && NSBundle.mainBundle.bundleIdentifier.length){
+        NSBundle *bundle=NSBundle.mainBundle;
+        for(NSRunningApplication *other in [NSRunningApplication runningApplicationsWithBundleIdentifier:bundle.bundleIdentifier]){
+            if(other.processIdentifier==NSProcessInfo.processInfo.processIdentifier ||
+               ![other.bundleURL.path isEqualToString:bundle.bundlePath] || other.terminated)continue;
+            [NSDistributedNotificationCenter.defaultCenter postNotificationName:request
+                object:@(other.processIdentifier).stringValue userInfo:nil deliverImmediately:YES];
+            return 0;
+        }
+    }
     NSApplication *app=NSApplication.sharedApplication;
     __attribute__((objc_precise_lifetime)) OceanApp *controller=[OceanApp new];
     app.delegate=controller;

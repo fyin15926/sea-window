@@ -61,7 +61,7 @@ def main():
     cc = ["zig", "cc", "-target", "x86_64-windows-gnu", "-std=c11", "-O2", "-s",
           "-Wall", "-Wextra", "-Wno-unused-parameter", "-Ibuild", "-Isea"]
     renderer = ["Engine.c", "windows/Raster.c"]
-    run(*cc, *renderer, "windows/App.c", "build/SeaWindow.res", "-Wl,--subsystem,windows",
+    run(*cc, *renderer, "ShoalClock.c", "windows/App.c", "build/SeaWindow.res", "-Wl,--subsystem,windows",
         "-luser32", "-lgdi32", "-lshell32", "-ladvapi32", "-o", "build/SeaWindow.exe")
     verify_gui(full)
     if options.test:

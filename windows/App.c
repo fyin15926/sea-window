@@ -12,15 +12,16 @@
 #include <string.h>
 #include <wchar.h>
 #include "../Engine.h"
+#include "../ShoalClock.h"
 #include "Raster.h"
 #include "growth.h"
 
 static const WCHAR className[]=L"SeaWindow.Ocean";
 static const WCHAR key[]=L"Software\\SeaWindow";
 static const GUID displayState={0x6fe69556,0x704a,0x47a0,{0x8f,0x24,0xc2,0x8d,0x93,0x6f,0xda,0x47}};
-enum { TRAY=WM_APP+1, REOPEN, ANIMATE=1 };
+enum { TRAY=WM_APP+1, REOPEN, ANIMATE=1, CLOCK_TIMER=2 };
 enum { GIVE=1, NAP, HORSE, PIN, GLASS, PASS, CORNER, NEXT, PAUSE, TOGGLE, QUIT,
-       GUIDE, WIDTH=100, HEIGHT=200, LOOK=300, ENTRY=400 };
+       GUIDE, HOURLY, PREVIEW, WIDTH=100, HEIGHT=200, LOOK=300, ENTRY=400 };
 static const int ratios[]={1,2,3,5,0},heights[]={144,180,240,320,434,560};
 typedef struct { int x,y,w,h; } Box;
 typedef struct { Box box; DWORD top,glass,pass,progress; } Settings;
@@ -47,6 +48,114 @@ static HMONITOR nearest(Box b){
     POINT center={b.x+b.w/2,b.y+b.h/2};
     return MonitorFromPoint(center,MONITOR_DEFAULTTONEAREST);
 }
+// Render in a separate mouse-transparent band so the aquarium can keep its
+// own position, opacity and hit testing even during the crossing.
+static BOOL hourly=TRUE;
+static HourWatch watch;
+static ShoalVisit visit;
+static struct {
+    HWND hwnd;
+    ShoalClock *shoal;
+    HDC dc;
+    HBITMAP bitmap;
+    HGDIOBJ previous;
+    uint32_t *pixels;
+    ULONGLONG start;
+    POINT pos;
+    SIZE size;
+} band;
+// Keep the full monitor rectangle (including negative coordinates) and the
+// original time. The display-change handler cancels this snapshot on hotplug.
+static struct {
+    RECT *screens;
+    int count,next,hour,minute;
+} tour;
+static BOOL CALLBACK collectScreen(HMONITOR monitor,HDC dc,LPRECT bounds,LPARAM unused){
+    MONITORINFO info={.cbSize=sizeof(info)};
+    if(!GetMonitorInfoW(monitor,&info) || IsRectEmpty(&info.rcMonitor))return TRUE;
+    for(int i=0;i<tour.count;i++)if(EqualRect(&info.rcMonitor,&tour.screens[i]))return TRUE;
+    RECT *screens=realloc(tour.screens,(tour.count+1)*sizeof(*screens));
+    if(!screens)return FALSE;
+    tour.screens=screens;
+    int at=tour.count;
+    if(info.dwFlags&MONITORINFOF_PRIMARY){
+        memmove(screens+1,screens,tour.count*sizeof(*screens));
+        at=0;
+    }
+    screens[at]=info.rcMonitor;tour.count++;
+    return TRUE;
+}
+static void closeBand(void){
+    if(!band.hwnd)return;
+    DestroyWindow(band.hwnd);
+    if(band.previous)SelectObject(band.dc,band.previous);
+    if(band.bitmap)DeleteObject(band.bitmap);
+    if(band.dc)DeleteDC(band.dc);
+    freeShoal(band.shoal);
+    ZeroMemory(&band,sizeof(band));
+}
+static void endClock(void){
+    KillTimer(window,CLOCK_TIMER);
+    closeBand();
+    free(tour.screens);
+    ZeroMemory(&tour,sizeof(tour));
+}
+static BOOL paintBand(double t){
+    drawShoal(band.shoal,t,band.pixels);
+    POINT origin={0,0};
+    BLENDFUNCTION blend={AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+    return UpdateLayeredWindow(band.hwnd,NULL,&band.pos,&band.size,band.dc,&origin,0,&blend,ULW_ALPHA);
+}
+static BOOL openBand(RECT r){
+    int w=r.right-r.left;
+    ShoalClock *s=newShoal(w,r.bottom-r.top,tour.hour,tour.minute,visit);
+    if(!s)return FALSE;
+    int h=shoalHeight(s);
+    band.pos=(POINT){r.left,r.top+(r.bottom-r.top-h)/2};
+    band.size=(SIZE){w,h};
+    band.hwnd=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_TOPMOST,
+        L"STATIC",L"",WS_POPUP,band.pos.x,band.pos.y,w,h,NULL,NULL,GetModuleHandleW(NULL),NULL);
+    if(!band.hwnd){freeShoal(s);return FALSE;}
+    band.shoal=s;
+    BITMAPINFO info={.bmiHeader={.biSize=sizeof(BITMAPINFOHEADER),.biWidth=w,
+        .biHeight=-h,.biPlanes=1,.biBitCount=32,.biCompression=BI_RGB}};
+    band.dc=CreateCompatibleDC(NULL);
+    band.bitmap=CreateDIBSection(band.dc,&info,DIB_RGB_COLORS,(void**)&band.pixels,NULL,0);
+    if(!band.dc || !band.bitmap || !(band.previous=SelectObject(band.dc,band.bitmap))){
+        closeBand();return FALSE;
+    }
+    band.start=GetTickCount64();
+    if(!paintBand(0)){closeBand();return FALSE;}
+    if(!testing)ShowWindow(band.hwnd,SW_SHOWNOACTIVATE);
+    return TRUE;
+}
+static void nextClockScreen(void){
+    closeBand();
+    while(tour.next<tour.count)if(openBand(tour.screens[tour.next++]))return;
+    endClock();
+}
+static void clockFrame(void){
+    if(!band.hwnd)return;
+    double t=(GetTickCount64()-band.start)*.001;
+    if(t>=SHOAL_SECONDS || !paintBand(t))nextClockScreen();
+}
+static void startClock(int hour,int minute){
+    endClock();
+    if(asleep)return;
+    tour.hour=hour;tour.minute=minute;
+    if(!EnumDisplayMonitors(NULL,NULL,collectScreen,0)){endClock();return;}
+    DWORD last=0,bytes=sizeof(last);
+    if(!testing)RegGetValueW(HKEY_CURRENT_USER,key,L"LastShoal",RRF_RT_REG_DWORD,NULL,&last,&bytes);
+    LARGE_INTEGER ticks;
+    QueryPerformanceCounter(&ticks);
+    visit=nextVisit(ticks.LowPart,(int)last);
+    nextClockScreen();
+    if(band.hwnd && !testing){
+        DWORD kind=visit.species;
+        RegSetKeyValueW(HKEY_CURRENT_USER,key,L"LastShoal",REG_DWORD,&kind,sizeof(kind));
+    }
+    if(band.hwnd && !testing && !SetTimer(window,CLOCK_TIMER,33,NULL))endClock();
+}
 static Box fit(Box b){
     RECT r=workArea(nearest(b));
     b.h=clamp(b.h,128,min(780,min(r.bottom-r.top,r.right-r.left)));
@@ -60,6 +169,9 @@ static Box corner(void){
     return fit((Box){r.right-736,r.bottom-256,720,240});
 }
 static void loadSettings(void){
+    DWORD setting=1,length=sizeof(setting);
+    if(!testing && RegGetValueW(HKEY_CURRENT_USER,key,L"HourlyShoal",RRF_RT_REG_DWORD,NULL,
+                               &setting,&length)==ERROR_SUCCESS)hourly=!!setting;
     Settings saved;
     DWORD bytes=sizeof(saved);
     prefs=(Settings){.box=corner(),.top=1,.progress=ORIGINAL_GROWTH};
@@ -155,9 +267,11 @@ static BOOL draw(void){
 static void schedule(void){
     KillTimer(window,ANIMATE);
     if(!hidden && !paused && !asleep && !testing){
+        int hour;
+        hourCrossed(&watch,time(NULL),1,&hour);
         lastTick=GetTickCount64();
         SetTimer(window,ANIMATE,40,NULL);
-    }
+    }else endClock();
 }
 static void updateClickThrough(BOOL trayAvailable){
     if(!trayAvailable)prefs.pass=FALSE;
@@ -235,6 +349,17 @@ static void action(UINT cmd){
     }else if(cmd>=ENTRY && cmd<ENTRY+100){
         openGuide((int)(cmd-ENTRY));return;
     }else switch(cmd){
+        case HOURLY:{
+            hourly=!hourly;
+            DWORD value=hourly;
+            if(!testing)RegSetKeyValueW(HKEY_CURRENT_USER,key,L"HourlyShoal",REG_DWORD,&value,sizeof(value));
+            if(!hourly)endClock();
+            return;
+        }
+        case PREVIEW:{
+            SYSTEMTIME now;GetLocalTime(&now);
+            startClock(now.wHour,now.wMinute);return;
+        }
         case GUIDE: openGuide(crabLook());return;
         case GIVE: give(0);return;
         case NAP: case HORSE:
@@ -317,6 +442,16 @@ static void menu(POINT pt){
     AppendMenuW(root,0,NAP,actions[crabLook()]);
     AppendMenuW(root,0,HORSE,L"唤海马");
     AppendMenuW(root,MF_SEPARATOR,0,NULL);
+    HMENU chime=CreatePopupMenu();
+    AppendMenuW(chime,hourly?MF_CHECKED:0,HOURLY,L"整点自动报时");
+    AppendMenuW(chime,0,PREVIEW,L"立即预览");
+    if(visit.species){
+        AppendMenuW(chime,MF_SEPARATOR,0,NULL);
+        AppendMenuW(chime,0,ENTRY+visit.species,visit.species==CLOCK_FUSILIER?L"最近报时 · 黄尾乌尾鮗":
+                    visit.species==CLOCK_CHROMIS?L"最近报时 · 蓝绿雀鲷":L"最近报时 · 飞鱼");
+        if(visit.trevally)AppendMenuW(chime,0,ENTRY+CLOCK_JACK,L"过客 · 蓝鳍鲹");
+    }
+    AppendMenuW(root,MF_POPUP,(UINT_PTR)chime,L"鱼群报时");
     for(unsigned i=0;i<ARRAYSIZE(ratios);i++){
         int n=ratios[i],w=n?b.h*n:r.right-r.left;
         swprintf(text,96,L"%d : 1",n);
@@ -385,7 +520,10 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
     POINT pt;
     switch(msg){
         case WM_TIMER:
+            if(wp==CLOCK_TIMER){clockFrame();return 0;}
             if(wp==ANIMATE && !asleep && !hidden && !paused){
+                int hour;
+                if(hourCrossed(&watch,time(NULL),0,&hour) && hourly && !band.hwnd)startClock(hour,0);
                 ULONGLONG now=GetTickCount64();
                 int steps=(int)(min(now-lastTick,120)+20)/40;
                 lastTick=now;advanceOcean(max(1,steps));
@@ -426,7 +564,8 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             }
             return 0;
         case REOPEN: recover();return 0;
-        case WM_DISPLAYCHANGE: case WM_DPICHANGED: case WM_SETTINGCHANGE:
+        case WM_DISPLAYCHANGE: endClock();prefs.box=fit(prefs.box);draw();return 0;
+        case WM_DPICHANGED: case WM_SETTINGCHANGE:
             prefs.box=fit(prefs.box);draw();return 0;
         case WM_POWERBROADCAST:
             if(wp==PBT_POWERSETTINGCHANGE){
@@ -439,6 +578,7 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             return TRUE;
         case WM_QUERYENDSESSION: saveSettings();return TRUE;
         case WM_DESTROY:
+            endClock();
             KillTimer(hwnd,ANIMATE);
             if(power)UnregisterPowerSettingNotification(power);
             if(hasTray)Shell_NotifyIconW(NIM_DELETE,&tray);
@@ -457,6 +597,25 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 // Exercise a real but hidden layered HWND in Windows CI, without touching
 // the user's settings, tray icon or an already running instance.
 static int smokeTest(void){
+    startClock(15,0);
+    LONG_PTR flags=WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED;
+    if(!band.hwnd || (GetWindowLongPtrW(band.hwnd,GWL_EXSTYLE)&flags)!=flags ||
+       IsWindowVisible(band.hwnd))return 15;
+    int monitorCount=tour.count;
+    if(!monitorCount || tour.screens[0].left!=0 || tour.screens[0].top!=0)return 18;
+    for(int i=0;i<monitorCount;i++){
+        RECT r=tour.screens[i];
+        if(!band.hwnd || tour.next!=i+1 || band.pos.x!=r.left || band.size.cx!=r.right-r.left ||
+           band.pos.y!=r.top+(r.bottom-r.top-band.size.cy)/2 || tour.hour!=15 || tour.minute!=0)return 19;
+        band.start-=5000;clockFrame();
+        if(!band.hwnd)return 16;
+        band.start-=SHOAL_SECONDS*1000;clockFrame();
+    }
+    if(band.hwnd || tour.screens)return 20;
+    startClock(15,0);
+    action(HOURLY);
+    if(hourly || band.hwnd || tour.screens)return 17;
+    action(HOURLY);
     if(!draw() || !surface.pixels)return 2;
     if(feedPosition(0,240)!=1 || feedPosition(600,240)!=542)return 9;
     for(int i=0;i<27;i++)if(!moodText(i))return 10;

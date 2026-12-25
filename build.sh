@@ -6,6 +6,7 @@ icons="build/Ocean.iconset"
 mkdir -p "$app/MacOS" "$app/Resources" "$icons"
 python3 -B bake.py "$@"
 compile() { clang -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -O2 -Ibuild -Isea -Wall -Wextra -Wno-unused-parameter -Werror=implicit-function-declaration "$@"; }
+compile -c ShoalClock.c -o build/ShoalClock.o
 compile -c Engine.c -o build/Engine.o
 compile -fobjc-arc Artwork.m build/Engine.o -framework Cocoa -o build/art
 build/art
@@ -16,11 +17,11 @@ done
 iconutil -c icns "$icons" -o "$app/Resources/Ocean.icns"
 cp Info.plist "$app/Info.plist"
 ditto --norsrc --noextattr guide "$app/Resources/guide"
-compile -fobjc-arc App.m build/Engine.o -framework Cocoa -framework QuartzCore -framework WebKit -o "$app/MacOS/SeaWindow"
+compile -fobjc-arc App.m build/Engine.o build/ShoalClock.o -framework Cocoa -framework QuartzCore -framework WebKit -o "$app/MacOS/SeaWindow"
 codesign --force --sign - "build/海窗.app"
 codesign --verify --strict --deep "build/海窗.app"
 if [[ " $* " == *" --test "* ]];then
     compile -DHOST SpeciesTests.c -framework CoreGraphics -o build/species-tests
     compile CrabTests.c -framework CoreGraphics -o build/crab-tests
-    compile -fobjc-arc -DTESTING App.m build/Engine.o -framework Cocoa -framework QuartzCore -framework WebKit -framework ImageIO -o build/test
+    compile -fobjc-arc -DTESTING App.m build/Engine.o build/ShoalClock.o -framework Cocoa -framework QuartzCore -framework WebKit -framework ImageIO -o build/test
 fi

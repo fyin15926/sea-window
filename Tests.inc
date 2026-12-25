@@ -2,7 +2,7 @@
 #include <assert.h>
 #undef assert
 #define assert(test) do{if(!(test)){fprintf(stderr,"FAIL line %d %s\n",__LINE__,#test);exit(1);}}while(0)
-static NSBitmapImageRep *raster(WindowView *v,int w){
+static NSBitmapImageRep *raster(NSView *v,int w){
     NSBitmapImageRep *im=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:round(w*NSHeight(v.bounds)/NSWidth(v.bounds)) bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
     NSGraphicsContext *gc=[NSGraphicsContext graphicsContextWithBitmapImageRep:im];
     [NSGraphicsContext saveGraphicsState];NSGraphicsContext.currentContext=gc;
@@ -54,6 +54,96 @@ int main(void){@autoreleasepool{
     drag(app,NSMakePoint(233,7),NSMakePoint(283,-43));
     assert(NSWidth(app.panel.frame)==290);
     NSMenu *m=[app controls];
+    // Exercise the wall clock without changing the system date or waiting an hour.
+    struct tm midnight={.tm_year=126,.tm_mon=1,.tm_mday=6,.tm_isdst=-1};
+    time_t top=mktime(&midnight);
+    HourWatch w={0};int hour=-1;
+    assert(!hourCrossed(&w,top-1,1,&hour) && hour==23);
+    assert(hourCrossed(&w,top,0,&hour) && hour==0);
+    assert(!hourCrossed(&w,top,0,&hour) && !hourCrossed(&w,top+1,0,&hour));
+    assert(!hourCrossed(&w,top+3600,0,&hour)); // slept
+    assert(!hourCrossed(&w,top+7200,1,&hour)); // resumed at the hour
+    assert(!hourCrossed(&w,top+10799,0,&hour));
+    assert(hourCrossed(&w,top+10801,0,&hour) && hour==3);
+    NSMenu *chime=[m itemWithTitle:@"鱼群报时"].submenu;
+    assert(chime.numberOfItems==2 && [chime itemAtIndex:0].state==NSControlStateValueOn);
+    NSRect oldBox=app.panel.frame;
+    uint32_t oldGrowth=growth();
+    // Exercise a real text responder offscreen. Keep a partially composed
+    // word through both screen transitions without sending global keystrokes.
+    NSWindow *editor=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,400,60)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    NSTextView *text=[[NSTextView alloc] initWithFrame:editor.contentView.bounds];
+    editor.contentView=text;
+    assert([editor makeFirstResponder:text]);
+    [text insertText:@"海" replacementRange:NSMakeRange(NSNotFound,0)];
+    [text setMarkedText:@"ch" selectedRange:NSMakeRange(2,0) replacementRange:NSMakeRange(NSNotFound,0)];
+    assert(text.hasMarkedText && editor.firstResponder==text);
+    NSWindow *originalKey=NSApp.keyWindow;
+    [app checkClock:top-1 reset:YES];
+    [app checkClock:top reset:NO];
+    NSMutableSet<NSValue*> *seen=[NSMutableSet set];
+    ShoalVisit chosen=app.visit;
+    assert(chosen.species==[app.prefs integerForKey:@"lastShoal"]);
+    assert(!chosen.trevally || chosen.species==CLOCK_FUSILIER);
+    NSMenu *reported=[[app controls] itemWithTitle:@"鱼群报时"].submenu;
+    assert([reported itemWithTag:chosen.species].action==@selector(fieldGuide:));
+    if(chosen.trevally)assert([reported itemWithTag:CLOCK_JACK].action==@selector(fieldGuide:));
+    NSTimer *roundTimer=app.clockTimer;
+    for(NSScreen *display in NSScreen.screens){
+        NSValue *frame=[NSValue valueWithRect:display.frame];
+        if([seen containsObject:frame])continue;
+        [seen addObject:frame];
+        assert(app.clockPanel && app.clockPanel.ignoresMouseEvents && !app.clockPanel.canBecomeKeyWindow);
+        assert(!app.clockPanel.canBecomeMainWindow && !app.clockPanel.keyWindow);
+        assert(app.clockPanel.becomesKeyOnlyIfNeeded && (app.clockPanel.styleMask & NSWindowStyleMaskNonactivatingPanel));
+        assert(!app.clockPanel.contentView.acceptsFirstResponder && !app.clockPanel.contentView.needsPanelToBecomeKey);
+        assert(NSApp.keyWindow==originalKey && editor.firstResponder==text && text.hasMarkedText);
+        [text setMarkedText:@"chuang" selectedRange:NSMakeRange(6,0) replacementRange:text.markedRange];
+        assert([text.string isEqualToString:@"海chuang"]);
+        assert(app.clockTimer==roundTimer && app.clockHour==0 && app.clockMinute==0);
+        assert(fabs(NSMidY(app.clockPanel.frame)-NSMidY(display.frame))<1);
+        assert(fabs(NSMidX(app.clockPanel.frame)-NSMidX(display.frame))<1);
+        assert(fabs(NSWidth(app.clockPanel.frame)-NSWidth(display.frame))<1);
+        assert(app.visit.seed==chosen.seed && app.visit.species==chosen.species && app.visit.trevally==chosen.trevally);
+        NSPanel *previous=app.clockPanel;
+        app.clockStart=CACurrentMediaTime()-4;
+        [app clockFrame:nil];
+        assert(countPixels(raster(app.clockPanel.contentView,1140))>5000);
+        app.clockStart-=SHOAL_SECONDS;
+        [app clockFrame:nil];
+        assert(!previous.visible);
+        assert(NSApp.keyWindow==originalKey && editor.firstResponder==text && text.hasMarkedText);
+    }
+    assert(!app.clockPanel && !app.clockTimer && !app.clockScreens && !roundTimer.valid);
+    [text insertText:@"窗" replacementRange:text.markedRange];
+    assert(!text.hasMarkedText && [text.string isEqualToString:@"海窗"]);
+    puts("PASS text responder, IME marked range and commit through clock handoffs");
+    printf("PASS primary first, %lu screens once each, same time, no overlap\n",(unsigned long)seen.count);
+    [app checkClock:top+1 reset:NO];assert(!app.clockPanel);
+    [chime performActionForItemAtIndex:0];
+    assert(!app.hourly && ![app.prefs boolForKey:@"hourlyShoal"]);
+    [app checkClock:top-1 reset:YES];[app checkClock:top reset:NO];assert(!app.clockPanel);
+    [chime performActionForItemAtIndex:1];assert(app.clockPanel && !app.hourly);
+    assert(NSEqualRects(app.clockPanel.screen.frame,NSScreen.screens.firstObject.frame));
+    assert(app.visit.species!=chosen.species);
+    [app sleep:nil];
+    assert(!app.clockPanel && !app.clockTimer && !app.clockScreens);
+    [app wake:nil];assert(!app.clockPanel);
+    [chime performActionForItemAtIndex:0];
+    assert(app.hourly && NSEqualRects(app.panel.frame,oldBox) && growth()==oldGrowth);
+    [app show];
+    NSInteger beforeChase=[app.prefs integerForKey:@"lastShoal"];
+    NSNotification *request=[NSNotification notificationWithName:ChaseRequest object:nil];
+    [app receivePreview:request];
+    NSPanel *chase=app.clockPanel;
+    assert(chase && app.visit.trevally && !chase.keyWindow && NSApp.keyWindow==originalKey);
+    [app receivePreview:request];
+    assert(chase==app.clockPanel && beforeChase==[app.prefs integerForKey:@"lastShoal"]);
+    [app endClock];
+    [app.panel orderOut:nil];[app schedule];
+    assert(NSApp.keyWindow==originalKey && editor.firstResponder==text);
+    puts("PASS hourly fish clock, midnight, wake, preview, transparent input, placement and cleanup");
     assert([m itemWithTitle:@"此刻的海窗"].submenu.numberOfItems>0);
     assert(crabLook()==RED_CLAW);
     NSMenu *styles=[m itemWithTitle:@"螃蟹品种"].submenu;
