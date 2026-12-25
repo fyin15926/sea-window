@@ -4,17 +4,19 @@
 
 ![海窗运行画面，青蓝和紫色的鱼群游过海草、珊瑚和螃蟹](桌面海窗.gif)
 
-**[下载 Mac 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.8-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
+**[下载 Mac 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.9-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
 
 **海窗原生 Windows 版**由 [@9iliudar](https://github.com/9iliudar) 开发，感谢他通过 [PR #1](https://github.com/fyin15926/sea-window/pull/1) 把海窗带到 Windows 桌面！
 
 支持 macOS 13 及以上（Apple 芯片和 Intel）及 Windows 10/11 x64（试用版）。两个平台共用字符笔画和模拟逻辑，离线运行，无需连接开发板或安装额外运行环境。
 
+**1.9 新增[鱼群报时](#鱼群报时)**　整点时，三种鱼群轮流游过桌面，排成当前时间。想马上看一轮？右键海窗，打开「鱼群报时」，点「立即预览」。
+
 ## 安装
 
 ### Windows x64（试用版）
 
-1. **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.8-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)**，适用于 Windows 10 / 11 x64。压缩包内含程序和中文试用说明。[试用版说明与反馈](https://github.com/fyin15926/sea-window/releases/tag/v1.8-windows-beta.1)
+1. **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.9-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)**，适用于 Windows 10 / 11 x64。压缩包内含程序、中文使用指南和独立离线图鉴。[试用版说明与反馈](https://github.com/fyin15926/sea-window/releases/tag/v1.9-windows-beta.1)
 2. 解压到任意可写目录，双击 `SeaWindow.exe`。应用不需要管理员权限，未做商业代码签名。
 3. 单击任务栏通知区域的海窗图标打开菜单。隐藏或启用鼠标穿透后也可重新双击 EXE，找回窗口并取消穿透。
 4. 「生物对照图鉴」和「此刻的海窗」中的生物条目会用默认浏览器打开随 EXE 内置的离线图鉴。提取到 `%LOCALAPPDATA%\SeaWindow` 的图鉴文件可随时删除。
@@ -95,6 +97,7 @@ python -B windows/build.py --test
 
 只有在 Windows 上，`--test` 才会实际运行物种与螃蟹行为测试、像素与动画测试和隐藏分层窗口自测。自测不会读写用户的注册表存档。发布前请在 Windows 桌面验证：
 
+- 文字输入时观察整点报时，检查切屏前后输入框能否保持焦点，鱼群能否按主屏优先的顺序逐屏播放。
 - 拖动、左右调宽、右下角等比缩放；多屏移动后断开副屏，窗口应仍可见。
 - 透明背景下拖动空白处；打开鼠标穿透后，通过托盘或重新运行 EXE 恢复。
 - 左右定向投喂，查看「此刻的海窗」中的物种和行为；暂停、隐藏、唤醒、退出重开，确认偏好和成长记录保留。

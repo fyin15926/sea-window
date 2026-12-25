@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import plistlib
+import shutil
 from string import Template
 import struct
 import subprocess
@@ -57,7 +58,12 @@ def main():
     run(sys.executable, "-B", "export_guide.py")
     full = resources()
     rc = [options.rc] if options.rc else ["zig", "rc"]
-    run(*rc, "/Iwindows", "/Ibuild", "/fobuild/SeaWindow.res", "build/SeaWindow.rc")
+    # Keep RC inputs together. Some resource compilers convert include paths
+    # to Windows separators even when cross-compiling on a POSIX host.
+    if options.rc and Path(options.rc).is_file():
+        rc = [str(Path(options.rc).resolve())]
+    shutil.copyfile(ROOT / "windows" / "SeaWindow.ico", EXE.parent / "SeaWindow.ico")
+    subprocess.run([*rc, "/foSeaWindow.res", "SeaWindow.rc"], cwd=EXE.parent, check=True)
     cc = ["zig", "cc", "-target", "x86_64-windows-gnu", "-std=c11", "-O2", "-s",
           "-Wall", "-Wextra", "-Wno-unused-parameter", "-Ibuild", "-Isea"]
     renderer = ["Engine.c", "windows/Raster.c"]
