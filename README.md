@@ -6,6 +6,8 @@
 
 **[下载 Mac 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.8-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
 
+**海窗原生 Windows 版**由 [@9iliudar](https://github.com/9iliudar) 开发，感谢他通过 [PR #1](https://github.com/fyin15926/sea-window/pull/1) 把海窗带到 Windows 桌面！
+
 支持 macOS 13 及以上（Apple 芯片和 Intel）及 Windows 10/11 x64（试用版）。两个平台共用字符笔画和模拟逻辑，离线运行，无需连接开发板或安装额外运行环境。
 
 ## 安装
