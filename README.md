@@ -4,7 +4,7 @@
 
 ![海窗运行画面，青蓝和紫色的鱼群游过海草、珊瑚和螃蟹](桌面海窗.gif)
 
-**[下载 Mac 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
+**[下载 Mac 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.8-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
 
 支持 macOS 13 及以上（Apple 芯片和 Intel）及 Windows 10/11 x64（试用版）。两个平台共用字符笔画和模拟逻辑，离线运行，无需连接开发板或安装额外运行环境。
 
@@ -12,7 +12,7 @@
 
 ### Windows x64（试用版）
 
-1. 按下方说明构建 `SeaWindow-Windows-x64.zip`。若仓库启用了 **Actions → Windows x64**，也可从成功的构建下载同名构件。上方的下载链接只含 Mac 版。
+1. **[下载 Windows x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.8-windows-beta.1/SeaWindow-Windows-x64-Beta1.zip)**，适用于 Windows 10 / 11 x64。压缩包内含程序和中文试用说明。[试用版说明与反馈](https://github.com/fyin15926/sea-window/releases/tag/v1.8-windows-beta.1)
 2. 解压到任意可写目录，双击 `SeaWindow.exe`。应用不需要管理员权限，未做商业代码签名。
 3. 单击任务栏通知区域的海窗图标打开菜单。隐藏或启用鼠标穿透后也可重新双击 EXE，找回窗口并取消穿透。
 4. 「生物对照图鉴」和「此刻的海窗」中的生物条目会用默认浏览器打开随 EXE 内置的离线图鉴。提取到 `%LOCALAPPDATA%\SeaWindow` 的图鉴文件可随时删除。
@@ -65,7 +65,7 @@
 
 ### Windows x64
 
-需要 Python 3.9+ 和 [Zig 0.14.1](https://ziglang.org/download/)，把 `zig` 加入 PATH。在本分支的仓库根目录执行：
+需要 Python 3.9+ 和 [Zig 0.14.1](https://ziglang.org/download/)，把 `zig` 加入 PATH。在仓库根目录执行：
 
 ```powershell
 python -B windows/build.py --test
