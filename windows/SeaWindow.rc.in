@@ -1,0 +1,28 @@
+// Sea Window resource strings are UTF-8.
+#pragma code_page(65001)
+101 ICON "SeaWindow.ico"
+102 RCDATA "SeaWindow-Guide.html"
+1 24 "SeaWindow.manifest"
+1 VERSIONINFO
+ FILEVERSION $numbers
+ PRODUCTVERSION $numbers
+ FILEOS 0x40004
+ FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "Comments", "海窗原作者：奇思麦 · Windows 移植版\0"
+            VALUE "FileDescription", "海窗 · Windows\0"
+            VALUE "FileVersion", "$full\0"
+            VALUE "OriginalFilename", "SeaWindow.exe\0"
+            VALUE "ProductName", "海窗\0"
+            VALUE "ProductVersion", "$version\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

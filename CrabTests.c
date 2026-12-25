@@ -1,6 +1,9 @@
 // Exercise the production simulation without starting the menu bar app.
 #include "Engine.c"
 #include <stdio.h>
+#ifndef __APPLE__
+#include "windows/Raster.h"
+#endif
 
 static void quiet(void){
     beginOcean(361,0);
@@ -87,15 +90,25 @@ static void looksAndEyes(void){
     state(ROAM);spring(LOW,-1,1);
     Resident before=crab;
     U rng=stream;
+#ifdef __APPLE__
     CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
     CGContextRef c=CGBitmapContextCreate(NULL,220,116,8,880,space,kCGImageAlphaPremultipliedLast);
     assert(c);
+#else
+    uint32_t pixels[PORTRAIT_W*PORTRAIT_H];
+#endif
     for(int k=0;k<CRAB_LOOKS;k++){
         chooseCrab(k);
+#ifdef __APPLE__
         drawCrabPortrait(c,CGRectMake(0,0,220,116),(k+1)%CRAB_LOOKS);
+#else
+        renderPortrait(pixels,(k+1)%CRAB_LOOKS);
+#endif
         assert(crabLook()==k && stream==rng && memcmp(&before,&crab,sizeof(crab))==0);
     }
+#ifdef __APPLE__
     CGContextRelease(c);CGColorSpaceRelease(space);
+#endif
     chooseCrab(RED_CLAW);
 }
 static void habitats(void){
