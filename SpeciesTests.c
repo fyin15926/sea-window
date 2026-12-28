@@ -9,6 +9,29 @@ static void emptyReef(void){
     pony.rest=100;
     crab.x=Q(71);
 }
+// Screen-space checks on two travelling groups. No fish is removed, and
+// when a fish is being hunted only the neighbours yield to it.
+static void schoolClearance(void){
+    emptyReef();
+    int i=SCHOOL,j=i+MEMBERS;
+    arrive(i,1,184,64,FUSILIER,1,345,0);
+    arrive(j,-1,span-1-244,64,FUSILIER,1,345,0);
+    swim[i].dx=swim[j].dx=345;
+    fish[i].y=fish[j].y=Q(64);
+    spaceSchools();
+    assert(fish[i].y!=fish[j].y && fish[i].y+fish[j].y==Q(128));
+    assert(fish[i].x==Q(184) && fish[j].x==Q(244));
+    fish[j].dir=1;fish[j].x=Q(225);fish[i].y=fish[j].y=Q(64);
+    spaceSchools();
+    assert(fish[i].x<Q(184) && fish[j].x>Q(225));
+    hunter.target=i;fish[j].x=fish[i].x;
+    Fish before=fish[i];
+    spaceSchools();
+    assert(before.x==fish[i].x && before.y==fish[i].y && fish[j].y!=fish[i].y);
+    swim[j].panic=9;before=fish[j];spaceSchools();
+    assert(before.x==fish[j].x && before.y==fish[j].y);
+    assert(active(i) && active(j));
+}
 static void safePlaces(void){
     emptyReef();
     settle(GUARD,SHRIMPGOBY,bay.sand+34,179,1);
@@ -159,6 +182,9 @@ static void checkDance(void){
                 }
                 if(visible(i) && fish[i].dir!=pods[(i-SCHOOL)/MEMBERS].dir)turns++;
                 assert(fish[i].y>=Q(9) && fish[i].y<=Q(174));
+                assert(ab(swim[i].heading)<=256);
+                if(swim[i].age>1 && canYield(i) && !swim[i].alert)
+                    assert(hypot(swim[i].glideX,swim[i].glideY)<=Q(7)+1);
             }
         }
         assert((growth()&0xffffff)>3);
@@ -230,7 +256,8 @@ int main(void){
     puts("PASS tempo, offbeats, five figures, handoffs, crab, escapes, feeding and quiet");
     reefCoverage();
     puts("PASS reef response, 96 bands, independent stereo, 5 styles and 6 aspect ratios");
-    safePlaces();noFreeLunch();
+    schoolClearance();safePlaces();noFreeLunch();
+    puts("PASS passing, overtaking, pursuit and escape spacing");
     unsigned events[12]={0};
     unsigned trace=observe(1103,3500,events);
     assert(trace==observe(1103,3500,events));

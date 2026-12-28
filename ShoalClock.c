@@ -2,6 +2,7 @@
 #include "Strokes.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 int hourCrossed(HourWatch *watch,time_t now,int reset,int *hour){
     if(!reset && now==watch->sampled)return 0;
@@ -44,6 +45,7 @@ struct ShoalClock {
     ShoalVisit visit;
     double strike,level,intercept;
     double scale,phase;
+    ShoalClock *next;
     Fry fish[LIMIT];
     Sprites school,hunter;
 };
@@ -229,9 +231,9 @@ static void arrange(ShoalClock *s,int leaving,unsigned *seed){
         while(j && depth[order[j-1]]>depth[i]){order[j]=order[j-1];j--;}
         order[j]=i;
     }
-    int start=0;
-    for(int g=0;g<PODS;g++){
-        int end=(g==PODS-1)?s->count:(int)(s->count*(g+1+.3*(noise(seed)-.5))/PODS);
+    int start=0,pods=s->count>260?7:PODS;
+    for(int g=0;g<pods;g++){
+        int end=(g==pods-1)?s->count:(int)(s->count*(g+1+.3*(noise(seed)-.5))/pods);
         for(int i=start+1;i<end;i++){
             int id=order[i],j=i;
             while(j>start && along[order[j-1]]<along[id]){order[j]=order[j-1];j--;}
@@ -240,7 +242,7 @@ static void arrange(ShoalClock *s,int leaving,unsigned *seed){
         double phase=noise(seed)*6.28;
         double wait=.08+.65*noise(seed);
         double period=2.54+.32*noise(seed);
-        double center=(g-1.5)*65+12*(noise(seed)-.5);
+        double center=(g-(pods-1)*.5)*195/(pods-1)+12*(noise(seed)-.5);
         double stride=11+2*noise(seed);
         for(int i=start;i<end;i++){
             int k=i-start;
@@ -248,7 +250,7 @@ static void arrange(ShoalClock *s,int leaving,unsigned *seed){
             Fry *f=&s->fish[order[i]];
             // Narrow nose, a thick middle, and a few stragglers.
             double width=pow(sin(3.14159*fraction),.56);
-            double behind=k*stride*(s->letter?fmin(1,45./(end-start)):1)+43*fraction*fraction*fraction+6*noise(seed);
+            double behind=k*stride*(fmin(1,45./(end-start)))+43*fraction*fraction*fraction+6*noise(seed);
             double cross=sin(k*2.4+phase)*width*(20+6*noise(seed));
             Route *r=leaving?&f->out:&f->in;
             *r=(Route){wait,period+.47*fraction+.06*noise(seed),behind,cross,phase,center};
@@ -258,7 +260,7 @@ static void arrange(ShoalClock *s,int leaving,unsigned *seed){
 }
 
 static void planHunt(ShoalClock *s);
-static ShoalClock *create(int width,int height,int hour,int minute,ShoalVisit visit,const unsigned char *mask){
+static ShoalClock *create(int width,int height,int hour,int minute,ShoalVisit visit,const unsigned char *mask,int deferRoutes){
     if(width<1 || height<1 || hour<0 || hour>=24 || minute<0 || minute>=60)return NULL;
     ShoalClock *s=calloc(1,sizeof(*s));
     if(!s)return NULL;
@@ -302,9 +304,11 @@ static ShoalClock *create(int width,int height,int hour,int minute,ShoalVisit vi
             p->y+=(noise(&seed)-.5)*2.8;
         }
     }
-    arrange(s,0,&seed);
-    arrange(s,1,&seed);
-    if(s->visit.trevally)planHunt(s);
+    if(!deferRoutes){
+        arrange(s,0,&seed);
+        arrange(s,1,&seed);
+        if(s->visit.trevally)planHunt(s);
+    }
     const Mark *art=visit.species==CLOCK_FUSILIER?fusilier:visit.species==CLOCK_CHROMIS?chromis:flying;
     int count=visit.species==CLOCK_FUSILIER?sizeof(fusilier)/sizeof(*art):
               visit.species==CLOCK_CHROMIS?sizeof(chromis)/sizeof(*art):sizeof(flying)/sizeof(*art);
@@ -315,14 +319,14 @@ static ShoalClock *create(int width,int height,int hour,int minute,ShoalVisit vi
     return s;
 }
 ShoalClock *newShoal(int width,int height,int hour,int minute,ShoalVisit visit){
-    return create(width,height,hour,minute,visit,NULL);
+    return create(width,height,hour,minute,visit,NULL,0);
 }
 ShoalClock *newLetterShoal(int width,int height,const unsigned char *mask,ShoalVisit visit){
     visit.trevally=0;
-    return mask?create(width,height,0,0,visit,mask):NULL;
+    return mask?create(width,height,0,0,visit,mask,0):NULL;
 }
 int shoalHeight(const ShoalClock *s){return s?s->height:0;}
-void freeShoal(ShoalClock *s){if(s){free(s->school.pixels);free(s->hunter.pixels);free(s);}}
+void freeShoal(ShoalClock *s){if(s){freeShoal(s->next);free(s->school.pixels);free(s->hunter.pixels);free(s);}}
 
 // Sample a cached character fish in its own local axes. Bilinear filtering
 // preserves the small strokes when a fish banks or glides by a subpixel.
@@ -339,11 +343,11 @@ static uint32_t sampleFish(const uint32_t *src,int w,int h,double u,double v){
     unsigned f=(unsigned)((u-x)*256);
     return mixPixel(mixPixel(q[0],q[1],f),mixPixel(q[w],q[w+1],f),(unsigned)((v-y)*256));
 }
-static void putFish(ShoalClock *s,const Sprites *art,uint32_t *pixels,Point p,double angle,double size,int tone,int tail,unsigned glint){
+static void putFish(ShoalClock *s,const Sprites *art,uint32_t *pixels,Point p,double angle,double yaw,double size,int tone,int tail,unsigned glint){
     double cx=s->width*.5+p.x*s->scale,cy=s->height*.5+p.y*s->scale;
     double a=cos(angle),b=sin(angle);
     int w=art->w,h=art->h;
-    double hw=(w*a+h*fabs(b))*size*.5,hh=(h*a+w*fabs(b))*size*.5;
+    double hw=(w*fabs(a*yaw)+h*fabs(b))*size*.5,hh=(h*fabs(a)+w*fabs(b*yaw))*size*.5;
     int x0=(int)fmax(0,cx-hw),x1=(int)fmin(s->width,cx+hw+1);
     int y0=(int)fmax(0,cy-hh),y1=(int)fmin(s->height,cy+hh+1);
     if(x1<=x0)return;
@@ -355,9 +359,9 @@ static void putFish(ShoalClock *s,const Sprites *art,uint32_t *pixels,Point p,do
     a/=size;b/=size;
     for(int j=y0;j<y1;j++){
         uint32_t *dst=pixels+(size_t)j*s->width;
-        double u=(w-1)*.5+(x0+.5-cx)*a*s->dir+(j+.5-cy)*b;
+        double u=(w-1)*.5+((x0+.5-cx)*a*s->dir+(j+.5-cy)*b)/yaw;
         double v=(h-1)*.5-(x0+.5-cx)*b*s->dir+(j+.5-cy)*a;
-        for(int i=x0;i<x1;i++,u+=a*s->dir,v-=b*s->dir){
+        for(int i=x0;i<x1;i++,u+=a*s->dir/yaw,v-=b*s->dir){
             uint32_t color;
             if(radius>0){
                 uint32_t top=mixPixel(sampleFish(src,w,h,u-radius,v-radius),
@@ -380,6 +384,14 @@ static double projection(const Fry *f,double t){
     double remaining=r->delay+r->duration-fmin(t,SHOAL_SECONDS-t);
     double farDepth=2.14+.25*sin(r->phase)+.10*cos(f->phase);
     return 1/(1+(farDepth-1)*smooth((remaining+.06)/1.46));
+}
+
+static Point hover(const ShoalClock *s,const Fry *f,double t){
+    double drift=t-SHOAL_SECONDS*.5;
+    double ripple=f->goal.x*.013*s->dir+f->goal.y*.009-t*2.45+s->phase;
+    double aim=f->goal.y+4*sin(ripple)+f->size*1.1*sin(f->phase+t*2.8);
+    double glide=17*drift+f->size*1.6*sin(t*3+f->phase)+4*sin(ripple*.8);
+    return (Point){f->goal.x+s->dir*glide,aim};
 }
 
 // The passing schools follow bends in space. A pulse of speed travels down
@@ -417,11 +429,8 @@ static Point course(const ShoalClock *s,const Fry *f,double t){
             x+=passing*(runUp*63-25);
         }
     }
-    double drift=t-SHOAL_SECONDS*.5;
-    double ripple=f->goal.x*.013*s->dir+f->goal.y*.009-t*2.45+s->phase;
-    double aim=f->goal.y+4*sin(ripple)+(s->letter?.38:1.7)*sin(f->phase+t*2.8);
-    double glide=17*drift+2*sin(t*3+f->phase)+4*sin(ripple*.8);
-    return (Point){x*dir+s->dir*glide*(1-passing),y*passing+aim*(1-passing)};
+    Point hold=hover(s,f,t);
+    return (Point){x*dir+(hold.x-f->goal.x)*(1-passing),y*passing+hold.y*(1-passing)};
 }
 
 // The jack pursues one fish from below, then continues past the school.
@@ -471,14 +480,14 @@ static Point swimTo(const ShoalClock *s,const Fry *f,double t){
 // Soft separation in body-length units. Keep both fish involved in a close
 // pass, allowing each to give way a little instead of clipping through.
 static void giveWay(Point *p,const ShoalClock *s,const double *sizes){
-    for(int step=0;step<3;step++)for(int i=1;i<s->count;i++){
+    for(int step=0;step<(s->count>200?1:3);step++)for(int i=1;i<s->count;i++){
         for(int j=0;j<i;j++){
             double dx=p[i].x-p[j].x,dy=p[i].y-p[j].y;
             if(fabs(dx)>33 || fabs(dy)>16)continue;
             double d2=dx*dx/(31*31)+dy*dy/(15*15);
             double space=(sizes[i]+sizes[j])*.5;
             if(d2>=space*space)continue;
-            double adjust=.41*(space/sqrt(d2+.002)-1);
+            double adjust=.40*(space/sqrt(d2+.022*space*space)-1);
             p[i].x+=dx*adjust;p[i].y+=dy*adjust;
             p[j].x-=dx*adjust;p[j].y-=dy*adjust;
         }
@@ -487,9 +496,9 @@ static void giveWay(Point *p,const ShoalClock *s,const double *sizes){
 
 // Fade a feathered shadow in under the assembled digits. Composite the
 // shadows first, so one fish never dims its neighbour or its bright rim.
-static void shade(const ShoalClock *s,uint32_t *pixels,Point p,double strength){
+static void shade(const ShoalClock *s,uint32_t *pixels,Point p,double strength,double radius){
     double cx=s->width*.5+p.x*s->scale,cy=s->height*.5+p.y*s->scale;
-    double rx=(s->letter?14:27)*s->scale,ry=(s->letter?10:18)*s->scale;
+    double rx=radius*s->scale,ry=rx*.71;
     int left=(int)fmax(0,cx-rx),right=(int)fmin(s->width,cx+rx+1);
     int top=(int)fmax(0,cy-ry),bottom=(int)fmin(s->height,cy+ry+1);
     for(int y=top;y<bottom;y++){
@@ -503,57 +512,68 @@ static void shade(const ShoalClock *s,uint32_t *pixels,Point p,double strength){
         }
     }
 }
+#include "ShoalFlow.inc"
+
 void drawShoal(ShoalClock *s,double t,uint32_t *pixels){
     memset(pixels,0,(size_t)s->width*s->height*4);
-    if(t<0 || t>=SHOAL_SECONDS)return;
-    // Average neighbouring instants so the fish already start to yield
-    // before they meet. The motion stays identical even if a frame is lost.
+    double duration=shoalDuration(s);
+    if(t<0 || t>=duration)return;
     Point path[3][LIMIT];
-    double sizes[LIMIT],lens[LIMIT];
+    double sizes[LIMIT],lens[LIMIT],body[LIMIT];
     for(int j=0;j<3;j++){
         double instant=t+(j-1)*.058;
         for(int i=0;i<s->count;i++){
-            const Fry *f=&s->fish[i];
-            double scale=projection(f,instant);
-            path[j][i]=swimTo(s,f,instant);
-            sizes[i]=scale*f->size;
-            if(j==1)lens[i]=scale;
+            CrossingPose pose=travel(s,i,instant);
+            path[j][i]=pose.p;
+            sizes[i]=pose.size;
+            if(j==1){lens[i]=pose.light;body[i]=pose.size;}
         }
         if(!s->letter)giveWay(path[j],s,sizes);
     }
-    double shadow=.18*smooth((fmin(t,SHOAL_SECONDS-t)-2.35)/1.24);
+    double shadow=.18*smooth((fmin(t,duration-t)-2.35)/1.24);
     for(int i=0;i<s->count;i++){
         Point left=path[0][i],mid=path[1][i],right=path[2][i];
         path[1][i]=(Point){(left.x+2*mid.x+right.x)/4,(left.y+2*mid.y+right.y)/4};
-        if(shadow>0)shade(s,pixels,path[1][i],shadow*smooth((lens[i]-.60)/.40));
+        if(shadow>0)shade(s,pixels,path[1][i],shadow*smooth((lens[i]-.60)/.40),5+24*body[i]);
     }
     for(int i=0;i<s->count;i++){
         const Fry *f=&s->fish[i];
         Point pose=path[1][i];
-        Point a=swimTo(s,f,t-.08),b=swimTo(s,f,t+.08);
-        double tilt=.57*tanh((b.y-a.y)/(.57*(9+fabs(b.x-a.x))));
-        double glint=cos(t*2.4-f->goal.x*.008*s->dir+s->phase+.22*cos(f->phase));
+        Point a=travel(s,i,t-.085).p,b=travel(s,i,t+.085).p;
+        double vx=(b.x-a.x)*s->dir,vy=b.y-a.y;
+        double tilt=.64*tanh(vy/(.64*(9+fabs(vx))));
+        double yaw=1;
+        if(s->next && t>releaseAt && t<duration-releaseAt){
+            // Project the flank as a fish turns towards the viewer. Reverse
+            // the nose at the narrowest point, never spin the belly upwards.
+            double bank=smooth((t-releaseAt)/.32)*smooth((duration-releaseAt-t)/.32);
+            double turn=bank*smooth((1-vx)/7);
+            double pitch=.96*tanh(vy/(.96*(3+fabs(vx))));
+            tilt+=(pitch-tilt)*bank;
+            yaw=(turn<.5?1:-1)*(.34+.66*fabs(1-2*turn));
+        }
+        double glint=cos(t*2.4-pose.x*.008*s->dir+s->phase+.22*cos(f->phase));
         double shine=f->tone==5?.5+.5*sin(t*6.283):.82*smooth((glint-.8)*5);
         double beat=f->phase+f->beat*t+1.5*sin(t*2.4+f->phase);
         if(s->visit.species==CLOCK_CHROMIS)beat+=1.1*sin(t*5.1+f->phase);
         if(f->dodge)beat+=4*smooth((t-f->passTime+.33)/.34);
         int tail=(int)round(1+sin(beat));
-        if(s->visit.species==CLOCK_FLYING){
-            const Route *r=t>5?&f->out:&f->in;
-            double u=(fmin(t,SHOAL_SECONDS-t)-r->delay)/r->duration;
+        if(s->visit.species==CLOCK_FLYING && (t<4 || t>duration-4)){
+            const ShoalClock *p=s;
+            if(t>4)while(p->next)p=p->next;
+            const Route *r=t>4?&p->fish[i].out:&f->in;
+            double u=(fmin(t,duration-t)-r->delay)/r->duration;
             if(r->behind<112 && r->depth<0 && u>.39 && u<.81)tail=1;
         }
-        // Hold back the travelling highlights until the strokes are readable.
         shine*=smooth((lens[i]-.78)/.22);
-        double size=f->size*lens[i];
-        putFish(s,&s->school,pixels,pose,tilt+.047*cos(beat),size,f->tone,tail,(unsigned)(256*shine));
+        putFish(s,&s->school,pixels,pose,tilt+.047*cos(beat),yaw,body[i],f->tone,tail,(unsigned)(256*shine));
     }
     if(s->visit.trevally && fabs(t-s->strike)<1.27){
         Point a=jackAt(s,t-.03),b=jackAt(s,t+.03);
         double tilt=atan2(b.y-a.y,fabs(b.x-a.x));
         double kick=sin(t*16+s->phase+3*smooth((t-s->strike+.4)/.42));
         double size=.65+.26*(1-smooth(fabs(t-s->strike)/1.27));
-        putFish(s,&s->hunter,pixels,jackAt(s,t),tilt,size,0,(int)round(1+kick),0);
+        putFish(s,&s->hunter,pixels,jackAt(s,t),tilt,1,size,0,(int)round(1+kick),0);
     }
 }
 

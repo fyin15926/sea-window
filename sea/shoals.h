@@ -113,7 +113,7 @@ static void shoal(int g,int center,int dir){
     places[i]=(Place){shapes[style][k][0]+pick(5)-2,mirror*(shapes[style][k][1]+pick(5)-2),pick(1024)};
     Pt p=station(s,i);
     fish[i].x=p.x;fish[i].y=cap(p.y,Q(13),Q(166));
-    swim[i].dx=s->speed;
+    swim[i].vx=swim[i].dx=s->speed;
     fish[i].beat=(s->phase-places[i].behind*3+pick(110))&1023;
  }
 }

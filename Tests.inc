@@ -27,6 +27,11 @@ static void drag(OceanApp *app,NSPoint pt,NSPoint to){
     [app.scene mouseDragged:mouse(app.panel,NSEventTypeLeftMouseDragged,to)];
     [app.scene mouseUp:mouse(app.panel,NSEventTypeLeftMouseUp,pt)];
 }
+static void seekClock(OceanApp *app,double seconds){
+    ClockView *view=(ClockView*)app.clockPanel.contentView;
+    view.elapsed=seconds;
+    [app clockFrame:nil];
+}
 int main(void){@autoreleasepool{
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -86,14 +91,12 @@ int main(void){@autoreleasepool{
     assert(app.activeText && !app.clockPanel.canBecomeKeyWindow && app.clockPanel.ignoresMouseEvents);
     assert(NSEqualRects(app.clockPanel.screen.frame,NSScreen.screens.firstObject.frame));
     assert(![app playLetter:@"正在播放"]);
-    app.clockStart=CACurrentMediaTime()-5;
-    [app clockFrame:nil];
+    seekClock(app,5);
     assert(countPixels(raster(app.clockPanel.contentView,1140))>5000);
-    app.clockStart-=SHOAL_SECONDS;
-    [app clockFrame:nil];
+    seekClock(app,SHOAL_SECONDS);
     assert(!app.activeText && !app.clockPanel);
     assert([app playLetter:@"今天一起去看海吗"]);
-    app.clockStart-=9;[app clockFrame:nil];
+    seekClock(app,SHOAL_SECONDS);
     assert([app.activeText isEqual:letterMask(@"去看海吗")]);
     [app endClock];
     assert(![app playLetter:@"一二三四五六七八九十甲乙丙"]);
@@ -188,25 +191,29 @@ int main(void){@autoreleasepool{
         assert(fabs(NSMidX(app.clockPanel.frame)-NSMidX(display.frame))<1);
         assert(fabs(NSWidth(app.clockPanel.frame)-NSWidth(display.frame))<1);
         assert(app.visit.seed==chosen.seed && app.visit.species==chosen.species && app.visit.trevally==chosen.trevally);
-        assert(!app.reminderPage && !app.activeText && app.reminderMasks.count==1);
+        assert(!app.activeText && app.reminderMasks.count==1);
         NSPanel *previous=app.clockPanel;
-        app.clockStart=CACurrentMediaTime()-4;
-        [app clockFrame:nil];
+        seekClock(app,4);
         assert(countPixels(raster(app.clockPanel.contentView,1140))>5000);
-        app.clockStart-=SHOAL_SECONDS;
+        ClockView *clock=(ClockView*)previous.contentView;
+        app.clockLastTick-=1;
         [app clockFrame:nil];
-        assert(!previous.visible && app.reminderPage==1 && !app.activeText);
+        assert(clock.elapsed<4.2);
+        assert(clock.duration>13 && clock.duration<16);
+        for(int tick=0;tick<=10;tick++){
+            seekClock(app,(5.5+tick*.4));
+            assert(app.clockPanel==previous && previous.contentView==clock && !app.activeText);
+            assert(countPixels(raster(clock,1140))>3500);
+        }
         assert(app.clockPanel && app.clockDisplay==display && app.clockTimer==roundTimer);
         assert([app.reminderMasks[0] isEqual:letterMask(@"休息一下")]);
         assert(app.clockPanel.ignoresMouseEvents && !app.clockPanel.canBecomeKeyWindow);
         assert(fabs(NSMidX(app.clockPanel.frame)-NSMidX(display.frame))<1);
         assert(NSApp.keyWindow==originalKey && editor.firstResponder==text && text.hasMarkedText);
         assert(![app playLetter:@"不能插播"]);
-        previous=app.clockPanel;
-        app.clockStart=CACurrentMediaTime()-4;
-        [app clockFrame:nil];
+        seekClock(app,10);
         assert(countPixels(raster(app.clockPanel.contentView,1140))>5000);
-        app.clockStart-=5;[app clockFrame:nil];
+        seekClock(app,clock.duration);
         assert(!previous.visible);
         assert(NSApp.keyWindow==originalKey && editor.firstResponder==text && text.hasMarkedText);
     }
@@ -240,9 +247,12 @@ int main(void){@autoreleasepool{
     [app playPreview:NO];
     assert(app.reminderMasks.count==2);
     [app.prefs setObject:@"喝水" forKey:@"clockReminder"];
+    ClockView *sequence=(ClockView*)app.clockPanel.contentView;
+    assert(sequence.duration>18 && sequence.duration<21);
     for(NSUInteger page=1;page<=2;page++){
-        app.clockStart-=11;[app clockFrame:nil];
-        assert(app.reminderPage==page && app.clockDisplay==NSScreen.screens.firstObject);
+        seekClock(app,5*(page+1));
+        assert(sequence==app.clockPanel.contentView && app.clockDisplay==NSScreen.screens.firstObject);
+        assert(countPixels(raster(sequence,1140))>3500);
     }
     [app toggleClock:nil];assert(!app.clockPanel && !app.reminderMasks);
     [app toggleClock:nil];[app playPreview:NO];

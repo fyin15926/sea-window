@@ -1,10 +1,10 @@
 # 海窗 · Sea Window
 
-海窗是一款可以养螃蟹的桌面字符鱼缸。**每到整点，鱼群先拼出时间，再游回来提醒你「休息一下」。**
+海窗是一款可以养螃蟹的桌面字符鱼缸。**每到整点，同一群鱼先拼出时间，再摆尾转弯，游成一句「休息一下」。**
 
 ![黄尾乌尾鮗躲开蓝鳍鲹的追逐，先拼出 18:00，再拼出「休息一下」](鱼群报时.gif)
 
-**[下载 Mac 1.13 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows 1.13 x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.13/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
+**[下载 Mac 1.14 通用版](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-macOS.zip)** · **[下载 Windows 1.14 x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.14/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/latest/download/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases)
 
 **海窗原生 Windows 版**由 [@9iliudar](https://github.com/9iliudar) 开发，感谢他通过 [PR #1](https://github.com/fyin15926/sea-window/pull/1) 把海窗带到 Windows 桌面！
 
@@ -24,7 +24,7 @@
 
 ### Windows x64（试用版）
 
-1. **[下载 Windows 1.13 x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.13/SeaWindow-Windows-x64-Beta1.zip)**，适用于 Windows 10 / 11 x64。压缩包内含程序、传信说明和独立离线图鉴。[试用版说明与反馈](https://github.com/fyin15926/sea-window/releases/tag/v1.13)
+1. **[下载 Windows 1.14 x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.14/SeaWindow-Windows-x64-Beta1.zip)**，适用于 Windows 10 / 11 x64。压缩包内含程序、传信说明和独立离线图鉴。[试用版说明与反馈](https://github.com/fyin15926/sea-window/releases/tag/v1.14)
 2. 完整解压到可写目录，让 `SeaLink.exe` 和 `SeaWindow.exe` 留在一起，双击 `SeaWindow.exe`。应用不需要管理员权限，未做商业代码签名。
 3. 单击任务栏通知区域的海窗图标打开菜单。隐藏或启用鼠标穿透后也可重新双击 EXE，找回窗口并取消穿透。
 4. 「生物对照图鉴」和「此刻的海窗」中的生物条目会用默认浏览器打开随 EXE 内置的离线图鉴。提取到 `%LOCALAPPDATA%\SeaWindow` 的图鉴文件可随时删除。
@@ -93,7 +93,7 @@
 
 ## 鱼群报时
 
-每到整点，鱼群游到主屏中央，先排成当地时间（24 小时制），再游回来拼出「休息一下」。时间约 10 秒，提醒每段约 8 秒。主屏完成后再依次前往其他显示器，镜像屏幕只计一次。
+每到整点，鱼群游到主屏中央，先排成当地时间（24 小时制），接着从数字的笔画中分批游出，沿弧线转身，重新聚成「休息一下」。默认一轮约 15 秒。长句换段时，同一群鱼继续游向下一行，每多一段约增加 5 秒。主屏完成后再依次前往其他显示器，镜像屏幕只计一次。
 
 右键海窗，打开「鱼群报时 → 自定义提醒…」。输入最多 12 个汉字或 24 个英文字符，长句自动分段，暂不支持表情。点「保存并预览」就能直接看效果，点「恢复默认」再保存，或者清空后保存都能恢复「休息一下」。提醒保存在本机，无需联网或配对。共享屏幕时，其他人也能看到这句话。
 
@@ -175,6 +175,8 @@ bash build.sh --share --test
 ./build/crab-tests
 ./build/species-tests
 ./build/test
+clang -O2 -Ibuild ShoalFlowTests.c -o build/flow-tests
+./build/flow-tests
 ```
 
 新克隆的项目默认从零开始养螃蟹。构建分享版时加上 `--share`，会忽略可选的本机成长快照。程序启动时仍会读取当前用户已有的海窗存档。
@@ -185,7 +187,7 @@ bash build.sh --share --test
 - [Mac 声音输入](MusicInput.m) 使用 [Core Audio Tap](https://developer.apple.com/documentation/CoreAudio/capturing-system-audio-with-core-audio-taps)，[Windows 声音输入](windows/MusicInput.c) 使用 [WASAPI Loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)。
 - [link](link) 提供按需启动的传信助手，[Mac 传信窗口](LetterWindow.m) 和 [Windows 传信窗口](windows/Letters.inc) 通过本机管道与它通信。
 - [App.m](App.m) 管理原生浮窗、菜单栏和偏好设置。
-- [ShoalClock.c](ShoalClock.c) 控制整点检测、报时鱼种选择、追逐与避让，以及时间数字的编队绘制。
+- [ShoalClock.c](ShoalClock.c) 控制整点检测、报时鱼种选择、追逐与避让。[ShoalFlow.inc](ShoalFlow.inc) 为每条鱼分配下一笔的位置，让它在时间和多段文字间连续游动。
 - [Engine.c](Engine.c) 管理模拟、海窗宽度和字符绘制回调，Mac 端使用 Core Graphics。
 - [windows/App.c](windows/App.c) 管理 Win32 分层窗口、系统托盘、交互和偏好设置。
 - [windows/Raster.c](windows/Raster.c) 将共享的字符笔画绘制到预乘透明度位图。Windows 图标由原版 [Artwork.m](Artwork.m) 生成的图标集封装而成。

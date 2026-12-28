@@ -19,7 +19,9 @@ static void schooling(int i,int *speed,int *y){
  School *s=pods+g;
  Pt aim=station(s,i);
  double align=formation(i);
- meterStation(i,&aim,align);
+ // Let the dancers return to their own travelling order between phrases.
+ // The vertical meter ranks would exchange places twice at every turn.
+ if(tide.style!=SEA_BALLET)meterStation(i,&aim,align);
  double balletWeight=danceWeight(i)*align;
  if(balletWeight>0){
     DanceMark slot=ballet.marks[i];
@@ -47,7 +49,8 @@ static void schooling(int i,int *speed,int *y){
  vx+=cap(space,-108,108);
  int target=aim.y;
  if(s->bank){
-    int channel=Q(surfaceLane(s->band))+Q(places[i].across)+(aim.y-s->depth-Q(places[i].across))/5;
+    // The two groups gently flatten and pass at staggered depths.
+    int channel=Q(s->band?96:40)+Q(places[i].across)*7/10+(aim.y-s->depth-Q(places[i].across))/5;
     target=lerp(target,channel,(int)(s->bank*(1-balletWeight)));
  }
  if(weight)target+=(int)((1-balletWeight)*dy*3/weight);
@@ -162,7 +165,7 @@ static void moveSmall(int i){
  int grouped=inSchool(i);
  int route=grouped?pods[(i-SCHOOL)/MEMBERS].dir:p->dir;
  double part=grouped?danceWeight(i)*formation(i):0;
- if(grouped && part<=0)p->dir=route;
+
  if(grouped)schooling(i,&speed,&y);
  if(!grouped && !selected && active(BIG)){
    Fish b=fish[BIG];
@@ -258,8 +261,11 @@ static void moveSmall(int i){
  // Brake near the upper and lower limits rather than overshooting them.
  a->dy=cap(a->dy,-max(0,(p->y-Q(10))/3),max(0,(Q(173)-p->y)/3));
  int accel=panic?161:burst?129:49;
- if(part>0){
-    int signedSpeed=follow(a->dx*p->dir*route,speed,accel+(int)(part*310));
+ if(grouped){
+    // Carry the signed velocity out of a circle, even when a musical
+    // phrase ends or the current suddenly falls silent.
+    int signedSpeed=follow(a->vx,speed,accel+(int)(part*225));
+    a->vx=signedSpeed;
     if(ab(signedSpeed)>55)p->dir=signedSpeed<0?-route:route;
     a->dx=ab(signedSpeed);
     p->x+=signedSpeed*route;

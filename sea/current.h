@@ -9,6 +9,7 @@ typedef struct {
  Kick kick;
  // For reef fish, anchor is a home in world space and vx is signed.
  int anchor,vx,hide,alarm,rest,action,interest,partner,visit,turn;
+ int heading,glideX,glideY;
  int live,wait,home,speed,dx,dy,phase,amp,panic,side,caution,age,alert;
 } Swim;
 enum { BIG=0, CALF=1, CLEANER=2, PAIR=3, LOW=4, DART=6, MATE=7, GUARD=8, REEF=9, SCHOOL=14, MEMBERS=10, GROUPS=14, EXTRA=SCHOOL+GROUPS*MEMBERS, N=175, SWIFT=N-1 };
@@ -100,7 +101,7 @@ void chooseCrab(int look){
 static int serialID;
 static void arrive(int i,int dir,int offset,int y,int kind,int color,int speed,int amp){
  int phase=pick(1024);
- swim[i]=(Swim){.live=1,.home=Q(y),.speed=speed,.phase=phase,.amp=amp,.caution=pick(100)};
+ swim[i]=(Swim){.live=1,.heading=dir*256,.home=Q(y),.speed=speed,.phase=phase,.amp=amp,.caution=pick(100)};
  swim[i].kick.start=30+(phase%109);
  int startY=cap(Q(y)+sn(phase)*amp,Q(13),Q(166));
  fish[i]=(Fish){dir>0?Q(offset):Q(span-1-offset),startY,dir,0,phase,kind,color,++serialID};

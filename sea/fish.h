@@ -42,13 +42,24 @@ static void ink(int i,int dx,int dy,int ch,int size,U c){
     if(f.kind==FUSILIER || f.kind==LARGE_FUSILIER){
         dx=(int)(dx*(1-.36*twist+.10*rejoice));
         if(along<-.5)dy-=(int)(Q(4)*rejoice);
-        if(rejoice>.58 && size<2)size++;
+        // Extend the stroke continuously instead of switching glyph sizes.
+        dx+=(int)(dx*.05*rejoice);
     }
     if(f.kind==BUTTERFLY || f.kind==FLYING)
        dy+=(int)(dy*(.34*rejoice-.13*song));
     c=mix(c,along<-.48?LEMON:PEARL,(int)(96*rejoice));
  }
- int x=f.x+dx*f.dir,y=f.y+mul(dx,f.tilt)+dy;
+ int facing=f.dir;
+ if(inSchool(i) && swim[i].heading!=256*f.dir){
+    // Show the narrowing flank, then the far side. The tail trails the
+    // nose through the bend instead of mirroring the entire fish at once.
+    int heading=swim[i].heading;
+    facing=heading<0?-1:1;
+    int bend=256-ab(heading);
+    dy+=mul(bend,dx<0?Q(4):-Q(2));
+    dx=mul(dx,256-mul(142,bend));
+ }
+ int x=f.x+dx*facing,y=f.y+mul(dx,f.tilt)+dy;
  int light=visibility(i,x,y,4+size*2);
  if(i==CLEANER && hunter.cleaning)light=256;
  if(i==BIG && hunter.cleaning && active(CLEANER))
@@ -65,7 +76,7 @@ static void ink(int i,int dx,int dy,int ch,int size,U c){
     if(i!=crab.target)light=mul(light,34+mul(222,smooth(dist*17)));
  }
  light=mul(light,256-swim[i].hide);
- label(x,y,ch,size,fade(c,light),f.dir);
+ label(x,y,ch,size,fade(c,light),facing);
 }
 // A broad, smiling whale made of brackets, tildes and punctuation.
 static void whale(int i,int beat){

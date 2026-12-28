@@ -93,16 +93,21 @@ static NSImage *crabThumbnail(int look){
     CGContextRef buffer;
 }
 @property(nonatomic) double elapsed;
--(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit mask:(NSData*)mask;
+@property(nonatomic,readonly) double duration;
+-(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit mask:(NSData*)mask reminders:(NSArray<NSData*>*)pages;
 @end
 @implementation ClockView
 -(BOOL)acceptsFirstResponder{return NO;}
 -(BOOL)needsPanelToBecomeKey{return NO;}
--(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit mask:(NSData*)mask{
+-(instancetype)initOn:(NSScreen*)screen hour:(int)hour minute:(int)minute visit:(ShoalVisit)visit mask:(NSData*)mask reminders:(NSArray<NSData*>*)pages{
     if(!(self=[super initWithFrame:NSZeroRect]))return nil;
     CGFloat scale=screen.backingScaleFactor;
     int w=(int)round(NSWidth(screen.frame)*scale);
-    shoal=mask?newLetterShoal(w,(int)round(NSHeight(screen.frame)*scale),mask.bytes,visit):newShoal(w,(int)round(NSHeight(screen.frame)*scale),hour,minute,visit);
+    int height=(int)round(NSHeight(screen.frame)*scale);
+    const unsigned char *masks[LETTER_PAGES]={0};
+    int count=(int)MIN(LETTER_PAGES,pages.count);
+    for(int i=0;i<count;i++)masks[i]=pages[i].bytes;
+    shoal=mask?newLetterShoal(w,height,mask.bytes,visit):newClockSequence(w,height,hour,minute,visit,masks,count);
     if(!shoal)return nil;
     int h=shoalHeight(shoal);
     CGColorSpaceRef rgb=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -120,6 +125,7 @@ static NSImage *crabThumbnail(int look){
     CGContextDrawImage(c,self.bounds,frame);
     CGImageRelease(frame);
 }
+-(double)duration{return shoalDuration(shoal);}
 -(void)dealloc{if(buffer)CGContextRelease(buffer);freeShoal(shoal);}
 @end
 
@@ -146,9 +152,8 @@ static NSImage *crabThumbnail(int look){
 @property(nonatomic,strong) NSTextField *reminderField,*reminderNote;
 @property(nonatomic,strong) NSArray<NSData*> *reminderMasks;
 @property(nonatomic,strong) NSScreen *clockDisplay;
-@property(nonatomic) NSUInteger reminderPage;
 @property(nonatomic,strong) NSTimer *clockTimer;
-@property(nonatomic) CFTimeInterval clockStart;
+@property(nonatomic) CFTimeInterval clockLastTick;
 @property(nonatomic,strong) NSEnumerator<NSScreen*> *clockScreens;
 @property(nonatomic) int clockHour,clockMinute;
 @property(nonatomic) ShoalVisit visit;
@@ -417,7 +422,7 @@ static NSString *styleName(int i){
     [self.clockTimer invalidate];self.clockTimer=nil;
     [self.clockPanel orderOut:nil];self.clockPanel=nil;
     self.clockScreens=nil;self.activeText=nil;self.remainingText=nil;
-    self.clockDisplay=nil;self.reminderMasks=nil;self.reminderPage=0;
+    self.clockDisplay=nil;self.reminderMasks=nil;
 }
 -(void)nextClockScreen{
     [self.clockPanel orderOut:nil];self.clockPanel=nil;
@@ -429,21 +434,12 @@ static NSString *styleName(int i){
         screen=NSScreen.screens.firstObject;
         if(self.activeText && screen)
             v=[[ClockView alloc] initOn:screen hour:0 minute:0
-                 visit:(ShoalVisit){arc4random(),CLOCK_FUSILIER,0} mask:self.activeText];
+                 visit:(ShoalVisit){arc4random(),CLOCK_FUSILIER,0} mask:self.activeText reminders:nil];
     }else{
-        // Finish the phrase on this display before moving to the next.
-        while(!v){
-            NSData *mask=nil;
-            if(self.clockDisplay && self.reminderPage<self.reminderMasks.count){
-                screen=self.clockDisplay;
-                mask=self.reminderMasks[self.reminderPage++];
-            }else{
-                screen=self.clockScreens.nextObject;
-                if(!screen)break;
-                self.clockDisplay=screen;self.reminderPage=0;
-            }
-            v=[[ClockView alloc] initOn:screen hour:self.clockHour minute:self.clockMinute visit:self.visit mask:mask];
-            if(!v && !mask)self.clockDisplay=nil;
+        while(!v && (screen=self.clockScreens.nextObject)){
+            self.clockDisplay=screen;
+            v=[[ClockView alloc] initOn:screen hour:self.clockHour minute:self.clockMinute
+                visit:self.visit mask:nil reminders:self.reminderMasks];
         }
     }
     if(!v){[self endClock];return;}
@@ -460,14 +456,15 @@ static NSString *styleName(int i){
     p.collectionBehavior=self.panel.collectionBehavior|NSWindowCollectionBehaviorTransient;
     p.level=NSFloatingWindowLevel+1;
     p.contentView=v;self.clockPanel=p;
-    self.clockStart=CACurrentMediaTime();
+    self.clockLastTick=CACurrentMediaTime();
     [p orderFrontRegardless];
 }
 -(void)clockFrame:(NSTimer*)timer{
-    double elapsed=CACurrentMediaTime()-self.clockStart;
-    if(self.activeText || self.reminderPage)elapsed*=1.25;
-    if(elapsed>=SHOAL_SECONDS){[self nextClockScreen];return;}
     ClockView *v=(ClockView*)self.clockPanel.contentView;
+    double now=CACurrentMediaTime();
+    double elapsed=shoalStep(v.elapsed,now-self.clockLastTick,self.activeText!=nil);
+    self.clockLastTick=now;
+    if(elapsed>=v.duration){[self nextClockScreen];return;}
     v.elapsed=elapsed;v.needsDisplay=YES;
 }
 -(void)openLetters:(id)sender{
@@ -565,14 +562,14 @@ static NSArray<NSData*> *textMasks(NSString *text){
 -(void)frame:(NSTimer*)timer{
     [self checkClock:time(NULL) reset:NO];
     double now=CACurrentMediaTime();
-    int steps=MAX(1,MIN(3,(int)round((now-self.lastTime)*25.)));
+    // A delayed tick should never skip whole swimming poses.
     double seconds=now-self.lastTime;
     self.lastTime=now;
     MusicStatus before=musicStatus();
     MusicMode previous=musicMode();
     if(musicMode()!=MUSIC_OFF)musicTick(seconds);
     if(before!=musicStatus() || previous!=musicMode())[self refreshKelp];
-    advanceOcean(steps);[self saveCrab];
+    advanceOcean(1);[self saveCrab];
     self.scene.needsDisplay=YES;
 }
 -(void)show{

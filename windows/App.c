@@ -68,7 +68,8 @@ static struct {
     HBITMAP bitmap;
     HGDIOBJ previous;
     uint32_t *pixels;
-    ULONGLONG start;
+    ULONGLONG lastFrame;
+    double elapsed;
     POINT pos;
     SIZE size;
 } band;
@@ -118,8 +119,15 @@ static BOOL paintBand(double t){
 }
 static BOOL openBand(RECT r,const unsigned char *mask){
     int w=r.right-r.left;
-    ShoalClock *s=mask?newLetterShoal(w,r.bottom-r.top,mask,tour.letter?(ShoalVisit){GetTickCount(),CLOCK_FUSILIER,0}:visit):
-                      newShoal(w,r.bottom-r.top,tour.hour,tour.minute,visit);
+    ShoalClock *s;
+    if(mask){
+        s=newLetterShoal(w,r.bottom-r.top,mask,(ShoalVisit){GetTickCount(),CLOCK_FUSILIER,0});
+    }else{
+        const unsigned char *masks[LETTER_PAGES]={0};
+        for(int i=0;i<tour.pages.count;i++)masks[i]=letterMask(tour.pages.lines[i]);
+        s=newClockSequence(w,r.bottom-r.top,tour.hour,tour.minute,visit,masks,tour.pages.count);
+        for(int i=0;i<tour.pages.count;i++)free((void*)masks[i]);
+    }
     if(!s)return FALSE;
     int h=shoalHeight(s);
     band.pos=(POINT){r.left,r.top+(r.bottom-r.top-h)/2};
@@ -135,7 +143,7 @@ static BOOL openBand(RECT r,const unsigned char *mask){
     if(!band.dc || !band.bitmap || !(band.previous=SelectObject(band.dc,band.bitmap))){
         closeBand();return FALSE;
     }
-    band.start=GetTickCount64();
+    band.lastFrame=GetTickCount64();
     if(!paintBand(0)){closeBand();return FALSE;}
     if(!testing)ShowWindow(band.hwnd,SW_SHOWNOACTIVATE);
     return TRUE;
@@ -145,14 +153,14 @@ static BOOL nextPage(void){
     unsigned char *mask=letterMask(tour.pages.lines[tour.pages.next++]);
     if(!mask)return FALSE;
     RECT primary={0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
-    BOOL ok=openBand(tour.letter?primary:tour.screens[tour.next-1],mask);
+    BOOL ok=openBand(primary,mask);
     free(mask);
     return ok;
 }
 static void nextClockScreen(void){
     closeBand();
     // Each monitor gets the captured time and then all reminder pages.
-    if((tour.letter || tour.next>0) && nextPage())return;
+    if(tour.letter && nextPage())return;
     while(tour.next<tour.count){
         tour.pages.next=0;
         if(openBand(tour.screens[tour.next++],NULL))return;
@@ -161,9 +169,10 @@ static void nextClockScreen(void){
 }
 static void clockFrame(void){
     if(!band.hwnd)return;
-    double t=(GetTickCount64()-band.start)*.001;
-    if(tour.letter || tour.pages.next)t*=1.25;
-    if(t>=SHOAL_SECONDS || !paintBand(t))nextClockScreen();
+    ULONGLONG now=GetTickCount64();
+    double t=shoalStep(band.elapsed,(now-band.lastFrame)*.001,tour.letter);
+    band.elapsed=t;band.lastFrame=now;
+    if(t>=shoalDuration(band.shoal) || !paintBand(t))nextClockScreen();
 }
 static void startClock(int hour,int minute){
     endClock();
@@ -625,13 +634,12 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 int hour;
                 if(hourCrossed(&watch,time(NULL),0,&hour) && hourly && !band.hwnd)startClock(hour,0);
                 ULONGLONG now=GetTickCount64();
-                int steps=(int)(min(now-lastTick,120)+20)/40;
                 if(musicMode()!=MUSIC_OFF){
                     MusicStatus status=musicStatus();
                     musicTick((now-lastTick)*.001);
                     if(kelpPanel && (status!=musicStatus() || musicMode()==MUSIC_OFF))kelpMode(kelpPanel);
                 }
-                advanceOcean(max(1,steps));
+                advanceOcean(1);
                 lastTick=now;
                 if(prefs.progress!=growth())saveSettings();
                 draw();
@@ -728,14 +736,17 @@ static int smokeTest(void){
         RECT r=tour.screens[i];
         if(!band.hwnd || tour.next!=i+1 || band.pos.x!=r.left || band.size.cx!=r.right-r.left ||
            band.pos.y!=r.top+(r.bottom-r.top-band.size.cy)/2 || tour.hour!=15 || tour.minute!=0)return 19;
-        band.start-=5000;clockFrame();
-        if(!band.hwnd)return 16;
-        band.start-=SHOAL_SECONDS*1000;clockFrame();
-        if(!band.hwnd || tour.letter || tour.pages.next!=1 || tour.next!=i+1 ||
+        HWND same=band.hwnd;
+        if(shoalDuration(band.shoal)<13)return 16;
+        for(int j=0;j<10;j++){
+            band.elapsed=j+1;clockFrame();
+            if(band.hwnd!=same || tour.next!=i+1)return 16;
+        }
+        if(!band.hwnd || tour.letter || tour.next!=i+1 ||
            wcscmp(tour.pages.lines[0],L"喝杯水") || band.pos.x!=r.left ||
            (GetWindowLongPtrW(band.hwnd,GWL_EXSTYLE)&flags)!=flags ||
            !paintBand(5) || IsWindowVisible(band.hwnd))return 37;
-        band.start-=9000;clockFrame();
+        band.elapsed=shoalDuration(band.shoal);clockFrame();
     }
     if(band.hwnd || tour.screens)return 20;
     startClock(15,0);

@@ -142,6 +142,11 @@ static void castSchool(int g,double influence){
     int list[MEMBERS],n=0,first=firstMember(g);
     for(int j=first;j<first+MEMBERS;j++)if(active(j))list[n++]=j;
     if(n<2)return;
+    // Keep the upper and lower swimmers on their own side when two
+    // neighbours open into a fan or wrap around the lead fish.
+    for(int j=1;j+1<n;j+=2)if(places[list[j]].across<places[list[j+1]].across){
+        int tmp=list[j];list[j]=list[j+1];list[j+1]=tmp;
+    }
     double roll=countIn(g),bank=s->bank/256.;
     double cx=(s->head/256.-(n-1)*14)*s->dir+s->origin/256.;
     double room=unitRamp(fmin(cx,span-cx)/134.);
@@ -157,9 +162,9 @@ static void castSchool(int g,double influence){
         double rank=(j+1)/2;
         double along=j/(n-1.);
         double head=cx+(n-1)*14*s->dir;
-        double x=head-rank*54*s->dir;
+        double x=head-rank*58*s->dir;
         double arc=sin(along*turnAngle*.5);
-        double y=center+arm*(j?13:0);
+        double y=center+arm*(j?15:0);
         double edge=arm*(j?1:0);
         double phase=roll-.085*rank;
         double lift=bowArc(phase);
@@ -171,9 +176,9 @@ static void castSchool(int g,double influence){
             y=center+sin(a)*height*(52+7*tide.sound.mid)-5*lift;
         }else if(figure==FAN){
             double spread=unitRamp(.5-.5*cos(turnAngle*q/4));
-            double gap=14+spread*(10+38*along);
+            double gap=15+spread*(10+36*along);
             x+=s->dir*(18*along*spread+7*lift);
-            y=center+edge*(14+height*(gap-14))-11*lift;
+            y=center+edge*(15+height*(gap-15))-11*lift;
         }else if(figure==RIBBON){
             // A two-beat S bend passes down the file. The second school
             // travels through the trough while the first crosses the crest.
@@ -239,29 +244,6 @@ static double danceWeight(int i){
     const DanceMark *p=&ballet.marks[i];
     if(p->pass!=fish[i].pass)return 0;
     return p->weight;
-}
-static int freeDancer(int i){
-    return visible(i) && !swim[i].panic && i!=hunter.target && i!=crab.target && i!=eating &&
-           (foodLeft<=0 || ab(fish[i].x-goal.x)>Q(60)) &&
-           (!active(BIG) || distanceX(fish,fish[i].x,fish[i].y)>36);
-}
-static void spaceDancers(void){
-    if(!playingBallet())return;
-    int list[GROUPS*MEMBERS],n=0;
-    for(int i=SCHOOL;i<EXTRA;i++)if(freeDancer(i))list[n++]=i;
-    for(int j=0;j<n;j++){
-        Fish *p=fish+list[j];
-        for(int k=0;k<j;k++){
-            Fish *a=fish+list[k];
-            int dx=ab(a->x-p->x),dy=ab(a->y-p->y);
-            if(dx>=Q(43) || dy>=Q(21))continue;
-            int damp=(int)(ballet.amount*smooth((Q(43)-dx)/15));
-            int shove=mul(min(Q(21)-dy,Q(7)),damp)/4;
-            int d=a->y>p->y?1:-1;
-            p->y=cap(p->y-d*shove,Q(11),Q(171));
-            a->y=cap(a->y+d*shove,Q(11),Q(171));
-        }
-    }
 }
 // Choreograph each joint. Eyes, feet and hands trail the weight shift by
 // different amounts. Feeding, hiding, grooming and hunting retain contact.

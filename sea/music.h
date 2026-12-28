@@ -198,15 +198,15 @@ static void meterStation(int i,Pt *goalPoint,double align){
         if(active(j) && rankNumber(j)==column && places[j].across<places[i].across)highest++;
     int x=(s->head-Q(column*54))*s->dir+s->origin;
     double v=swimLevel(x);
-    int y=s->depth+Q(14+highest*18)-(int)(Q(48)*v);
-    if(s->band)y=s->depth+Q(highest*18-29)+(int)(Q(29)*v);
+    int y=s->depth+Q(14+highest*22)-(int)(Q(48)*v);
+    if(s->band)y=s->depth+Q(highest*22-29)+(int)(Q(29)*v);
     double jump=surgeAt(x/256.);
     y-=(int)(Q(24)*jump);
     x+=(int)(Q(9)*jump)*s->dir;
     y+=sn((int)fmod(tide.glide*110,1024)-column*68+s->phase)*5;
     int smoothness=(int)(align*255);
     goalPoint->x=lerp(goalPoint->x,x,smoothness);
-    goalPoint->y=lerp(goalPoint->y,cap(y,Q(16+highest*18),Q(154)),smoothness);
+    goalPoint->y=lerp(goalPoint->y,cap(y,Q(16+highest*22),Q(154)),smoothness);
 }
 static int clawAccent(int side){
     if(!tide.on || crab.mode!=ROAM || life.routine || crab.scared>40)return 0;

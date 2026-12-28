@@ -75,6 +75,7 @@ static void food(void){
  }
  if(foodLeft<-27)eating=-1;
 }
+#include "spacing.h"
 static void tick(void){
  if(tide.width!=span || tide.layout!=oceanSeed)findRoots();
  t++;
@@ -83,8 +84,13 @@ static void tick(void){
  inviteSchool();
  if(active(BIG))moveBig();
  rehearse();
- for(int i=1;i<N;i++)if(active(i))moveVisitor(i);
- spaceDancers();
+ Pt before[N];
+ for(int i=1;i<N;i++)if(active(i)){
+    before[i]=(Pt){fish[i].x,fish[i].y};
+    moveVisitor(i);
+ }
+ spaceSchools();
+ coastThroughTurns(before);
  for(int i=0;i<N;i++)if(active(i)){
     Fish f=fish[i];
     // A fish may face the audience or its own wake mid-turn. Retire it

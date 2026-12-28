@@ -23,6 +23,14 @@ void freeShoal(ShoalClock *s);
 enum { LETTER_W=960, LETTER_H=288 };
 ShoalClock *newLetterShoal(int width,int height,const unsigned char *mask,ShoalVisit visit);
 
+// Masks are sampled at creation. Each screen has a single timeline and
+// one population, even if the reminder contains multiple lines.
+ShoalClock *newClockSequence(int width,int height,int hour,int minute,ShoalVisit visit,
+                             const unsigned char *const masks[],int count);
+double shoalDuration(const ShoalClock *s);
+// Preserve intermediate poses after a stalled timer or a slow compositor.
+double shoalStep(double elapsed,double delta,int letter);
+
 // UTF-16 BMP only. Up to 24 columns, displayed in chunks of eight.
 enum { LETTER_PAGES=4, LETTER_COLUMNS=8, LETTER_MAX=24 };
 typedef struct {
