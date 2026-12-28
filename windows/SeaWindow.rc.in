@@ -14,7 +14,7 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "Comments", "海窗原作者：奇思麦 · Windows 移植版\0"
-            VALUE "FileDescription", "海窗 · Windows\0"
+            VALUE "FileDescription", "海窗 · Windows x64 试用版\0"
             VALUE "FileVersion", "$full\0"
             VALUE "OriginalFilename", "SeaWindow.exe\0"
             VALUE "ProductName", "海窗\0"

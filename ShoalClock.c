@@ -5,6 +5,7 @@
 #include <string.h>
 
 int hourCrossed(HourWatch *watch,time_t now,int reset,int *hour){
+    if(reset || now<watch->sampled)watch->pendingUntil=0;
     if(!reset && now==watch->sampled)return 0;
     struct tm *p=localtime(&now);
     if(!p)return 0;
@@ -14,6 +15,26 @@ int hourCrossed(HourWatch *watch,time_t now,int reset,int *hour){
     watch->sampled=now;watch->hour=key;
     *hour=p->tm_hour;
     return fire;
+}
+
+int clockDue(HourWatch *watch,time_t now,int reset,int enabled,int busy,int *hour){
+    int crossed=hourCrossed(watch,now,reset,hour);
+    if(!enabled || reset){
+        watch->pendingUntil=0;
+        return 0;
+    }
+    if(crossed){
+        struct tm *local=localtime(&now);
+        if(!local)return 0;
+        watch->pendingHour=*hour;
+        watch->pendingUntil=now+(60-local->tm_sec);
+    }
+    if(!watch->pendingUntil)return 0;
+    if(now>=watch->pendingUntil){watch->pendingUntil=0;return 0;}
+    if(busy)return 0;
+    *hour=watch->pendingHour;
+    watch->pendingUntil=0;
+    return 1;
 }
 
 // Rounded centre lines for the readable part of the crossing. One fish takes

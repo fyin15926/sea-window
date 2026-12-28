@@ -132,16 +132,17 @@ cleanup:
 static DWORD WINAPI playbackWorker(void *context){
     MusicInput *s=context;
     HRESULT hr=CoInitializeEx(NULL,COINIT_MULTITHREADED);
-    do{
-        IMMDeviceEnumerator *devices=NULL;
-        if(SUCCEEDED(hr) && SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator,NULL,CLSCTX_ALL,
-                                        &IID_IMMDeviceEnumerator,(void **)&devices))){
-            listenToPlayback(s,devices);
-            IMMDeviceEnumerator_Release(devices);
-        }
-        atomic_store(&s->status,INPUT_UNAVAILABLE);
-    }while(WaitForSingleObject(s->done,850)==WAIT_TIMEOUT);
+    IMMDeviceEnumerator *devices=NULL;
+    if(SUCCEEDED(hr) && SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator,NULL,CLSCTX_ALL,
+                                    &IID_IMMDeviceEnumerator,(void **)&devices))){
+        listenToPlayback(s,devices);
+        IMMDeviceEnumerator_Release(devices);
+    }
     if(SUCCEEDED(hr))CoUninitialize();
+    // The controller owns retry scheduling. Keep the meter alive until
+    // playbackClose relinquishes it, including after a failed open.
+    atomic_store(&s->status,INPUT_UNAVAILABLE);
+    WaitForSingleObject(s->done,INFINITE);
     CloseHandle(s->done);meterDestroy(s->meter);free(s);
     return 0;
 }

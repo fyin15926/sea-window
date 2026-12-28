@@ -70,6 +70,8 @@ static void food(void){
    }
  }
  if(!foodLeft){
+    spill(goal,CRUMB,4);
+    if(eating>=LOW && eating<N)swim[eating].full=122;
     release(goal,1,1);release(goal,0,-1);
     if(crab.mode==BECKON && goal.y>=Q(206))state(ROAM);
  }
@@ -83,6 +85,8 @@ static void tick(void){
  visitors();
  inviteSchool();
  if(active(BIG))moveBig();
+ senseDanger();
+ driftTick();findMeals();
  rehearse();
  Pt before[N];
  for(int i=1;i<N;i++)if(active(i)){
@@ -103,7 +107,7 @@ static void tick(void){
     }
     if(visible(i) && fish[i].kind!=HUMPBACK && fish[i].kind!=YOUNG_WHALE && pick(365)==0)release(lip(f),pick(2),f.dir);
  }
- mouthContact();inhabit();food();horseTick();watchReef();passNote();
+ mouthContact();inhabit();food();takeBites();horseTick();watchReef();passNote();
  if(horseVisible() && --pony.puff<=0){
     Pt p={pony.x+pony.dir*Q(41),pony.y-Q(24)};
     release(p,1,pony.dir);pony.puff=53+seaRoll(121);
@@ -119,7 +123,7 @@ static void tick(void){
 void start_seeded(U seed){
  t=airIndex=foodLeft=0;eating=-1;
  for(int j=0;j<COUNT(air);j++)air[j].life=-1;
- openWater(seed);beginHorse(seed);
+ openWater(seed);beginHorse(seed);resetDrift(seed);
 }
 void start_engine(void){start_seeded(12345u);}
 void restore_growth(U value){
@@ -173,6 +177,11 @@ static void compose(void){
  Resident resting=crab;
  if(playingBallet())crabPose();
  water();garden();burrows();musicBubbles();crestFoam();
+ for(int j=0;j<FLECKS;j++)if(motes[j].life){
+    Mote m=motes[j];
+    int light=min(227,min(m.age*24,m.life*14));
+    fleck(m.x,m.y,j%3==0?'+':'.',m.source==PLANKTON?MINT:m.source==CRUMB?LEMON:GOLD,light);
+ }
  for(int i=N-1;i>=0;i--)if(active(i) && !(i==CLEANER && hunter.cleaning))drawFish(i);
  if(hunter.cleaning && active(CLEANER))drawFish(CLEANER);
  drawHorse();fieldMarks();bigSolo();answer();

@@ -4,6 +4,8 @@ static void startle(int i,int side,int duration){
  if(!fry(i))return;
  if(swim[i].panic<duration){swim[i].panic=duration;swim[i].side=side;}
 }
+#include "escape.h"
+#include "forage.h"
 static void scatter(int x,int y,int except){
  for(int i=LOW;i<N;i++)if(fry(i) && i!=except){
     int dx=ab(fish[i].x-x)>>8,dy=ab(fish[i].y-y)>>8;
@@ -55,7 +57,7 @@ static void schooling(int i,int *speed,int *y){
  }
  if(weight)target+=(int)((1-balletWeight)*dy*3/weight);
  // Split around the broad silhouette well before reaching its flanks.
- if(active(BIG) && i!=hunter.target){
+ if(active(BIG) && i!=hunter.target && !a->escape){
     Fish b=fish[BIG];
     int d=ab(b.x-p->x)/256-halfw[b.kind];
     int gap=halfh[b.kind]+halfh[p->kind]+17;
@@ -72,7 +74,22 @@ static void schooling(int i,int *speed,int *y){
        vx+=cap(104-d,0,100);
     }else if(!a->panic)a->side=0;
  }else if(!a->panic)a->side=0;
- *speed=cap(vx,155,600);
+ // Catch a nearby schoolmate's wake rather than cutting across
+ // the whole group at full speed on the way back to our rank.
+ if(a->rejoin && !a->panic && !a->alert){
+    int best=146,base=target;
+    for(int j=firstMember(g);j<firstMember(g)+MEMBERS;j++){
+       if(i==j || !visible(j) || swim[j].panic)continue;
+       int delta=(fish[j].x-p->x)*s->dir/256;
+       int range=ab(delta)+ab(fish[j].y-p->y)/256;
+       if(range>=best || delta<32)continue;
+       best=range;
+       int wake=fish[j].y+Q(cap(places[i].across-places[j].across,-24,24));
+       target=lerp(base,wake,impulse(a->rejoin,0,52)*2/3);
+    }
+    vx+=cap(along/36,-88,148);
+ }
+ *speed=cap(vx,155,a->rejoin?748:600);
  if(balletWeight>0){
     // Signed speed lets the outside swimmers circle back on themselves.
     // Restore the normal current at the edge of the turning area or as
@@ -167,7 +184,7 @@ static void moveSmall(int i){
  double part=grouped?danceWeight(i)*formation(i):0;
 
  if(grouped)schooling(i,&speed,&y);
- if(!grouped && !selected && active(BIG)){
+ if(!grouped && !selected && active(BIG) && !a->escape){
    Fish b=fish[BIG];
    int d=ab(b.x-p->x)/256-halfw[b.kind];
    int gap=halfh[b.kind]+halfh[p->kind]+14;
@@ -241,15 +258,21 @@ static void moveSmall(int i){
     y+=(int)(Q(1)*(8*ballet.amount-31*song));
     speed+=(int)(143*song);
  }
- if(panic){
+ if(!grouped)joinWake(i,&speed,&y);
+ if(!panic && !selected && part<.15)seekFood(i,&speed,&y);
+ if(a->escape){
+    escapeCourse(i,&speed,&y);
+    a->panic--;
+ }else if(panic){
     speed+=max(burst,min(panic,17)*39);
     y+=a->side*min(panic,16)*Q(3);
     a->panic--;
  }
+ if(a->rejoin && !panic)a->rejoin--;
  if(a->alert)a->alert--;
  int want=cap(y,Q(13),Q(166))-p->y;
  double dance=formation(i);
- int limit=panic?668:grouped && burst?405:320;
+ int limit=panic?668:a->meal?522:grouped && burst?405:320;
  if(dance>0)limit+=(int)(dance*576);
  int vy=cap(want/(panic?4:8-(int)(dance*4)),-limit,limit);
  if(part>0){
@@ -344,12 +367,25 @@ static void moveBig(void){
  }
  if(!whale && !visiting && !waiting && !hunter.rest && hunter.target<0 && mouth.x>0 && mouth.x<Q(span-1)){
    int best=145,who=-1;
+   int shoalRange=328;
    for(int i=LOW;i<N;i++)if(fry(i)&&visible(i)&&i!=crab.target&&!swim[i].panic){
       int ahead=(fish[i].x-mouth.x)*p->dir/256;
       int dy=ab(fish[i].y-mouth.y)/256;
-      if(ahead<15 || ahead>(stalker?69:140) || dy>(stalker?36:60) || fish[i].y>Q(158))continue;
-      int cost=ab(ahead-(stalker?37:75))+dy*2+pick(16);
-      if(!stalker && inSchool(i))cost-=ab(places[i].across)+places[i].behind/12;
+      // Approach from the flank before committing to a single target.
+      if(!stalker && ahead>170 && ahead<shoalRange && inSchool(i) && dy<98){
+         shoalRange=ahead;
+         int flank=fish[i].y+Q(p->y<fish[i].y?-27:27);
+         aim=lerp(a->home,flank,impulse(328-ahead,0,145));
+         speed=max(speed,550);
+      }
+      if(ahead<15 || ahead>(stalker?69:192) || dy>(stalker?36:74) || fish[i].y>Q(158))continue;
+      int cost=ab(ahead-(stalker?37:75))+dy*2;
+      if(!stalker && openFry(i)){
+         cost=(ahead+dy*2)/3+pursuitCost(i,p->dir);
+         if(fish[i].dir==p->dir)cost-=19;
+         if(inSchool(i))cost-=12;
+      }
+      cost+=pick(16);
       if(cost<best){who=i;best=cost;}
    }
    if(who>=0){
@@ -373,13 +409,19 @@ static void moveBig(void){
           aim+=Q(flank==0?(p->y<f.y?-17:17):cap(flank,-23,23));
        }
     }else{
-       aim=f.y+swim[i].dy*(stalker?2:6);speed=stalker?1240:1070;
-       if(gap<Q(34) && !swim[i].panic && pick(100)<(swim[i].caution+12)/11){
+       // Intercept a moving target. A sharp bank costs speed, and an
+       // extended chase loses thrust, so a late turn can save a fish.
+       int closing=a->dx-(f.dir*p->dir)*swim[i].dx;
+       int lead=cap(gap/max(420,closing),2,11);
+       aim=f.y+swim[i].dy*(stalker?2:lead);
+       int fatigue=max(0,hunter.locked-28)*13;
+       speed=stalker?1240:cap(1220-fatigue-ab(aim-p->y)/46,690,1220);
+       if(!openFry(i) && gap<Q(34) && !swim[i].panic && pick(100)<(swim[i].caution+12)/11){
           startle(i,f.y>Q(99)?-1:1,29+pick(17));
           scatter(f.x,f.y,i);
        }
     }
-    if(!visible(i) || gap<-Q(13) || hunter.locked>(stalker?23:51) || hunter.age>65){
+    if(!visible(i) || gap<-Q(13) || hunter.locked>(stalker?23:66) || hunter.age>80){
        breakOff(52+pick(41));hunter.miss=23;
     }
  }
@@ -394,7 +436,8 @@ static void moveBig(void){
     speed+=(int)(100*bassPart*twoStep(ballet.beat));
  }
  int desired=cap(aim,Q(whale?30:36),Q(134));
- int vertical=cap((desired-p->y)/9,-314,314);
+ int reach=hunter.locked && !stalker?438:314;
+ int vertical=cap((desired-p->y)/9,-reach,reach);
  if(bassPart>0)vertical+=(int)((cap((desired-p->y)/4,-738,738)-vertical)*bassPart);
  a->dy=follow(a->dy,vertical,35+(int)(bassPart*108));
  a->dx=follow(a->dx,speed,stalker && (hunter.target>=0 || hunter.returning)?171:81);

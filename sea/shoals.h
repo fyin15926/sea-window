@@ -61,7 +61,7 @@ static void steer(School *s){
  // separate from cruising speed, which controls the width of the school.
  int xNow=s->head*s->dir+s->origin;
  int ahead=active(BIG)?(fish[BIG].x-xNow)*s->dir/256:0;
- int threatened=ahead>94 && ahead<190 && ab(fish[BIG].y-s->depth)<Q(60);
+ int threatened=active(BIG) && fish[BIG].kind==JACK && !hunter.station && ahead>94 && ahead<190 && ab(fish[BIG].y-s->depth)<Q(60);
  int elapsed=s->age-s->kick.start;
  if((!s->kick.power && elapsed>=0) ||
     (s->kick.power && elapsed>s->kick.hold+76 && (threatened || elapsed>s->kick.hold+205 || !pick(101)))){

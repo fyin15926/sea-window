@@ -112,15 +112,24 @@ MusicInput *playbackOpen(void){
 MusicStatus playbackRead(MusicInput *s,double dt,MusicFrame *out){
     MusicStatus status=atomic_load(&s->status);
     meterRead(s->meter,dt,out);
-    if((s->checkIn-=dt)<=0 && (status==INPUT_READY || status==INPUT_UNAVAILABLE)){
+    if(status==INPUT_READY && (s->checkIn-=dt)<=0){
         s->checkIn=1.5;
         dispatch_async(audioQueue(),^{@autoreleasepool{
-            if(atomic_load(&s->closing))return;
+            if(atomic_load(&s->closing) || atomic_load(&s->status)!=INPUT_READY)return;
             AudioObjectID output=currentOutput();
             Float64 rate=0;
-            if(output && (output!=s->output || (s->aggregate &&
-               (!readProperty(s->aggregate,kAudioDevicePropertyNominalSampleRate,kAudioObjectPropertyScopeGlobal,
-                              sizeof(rate),&rate) || (unsigned)(rate+.5)!=s->rate))))connectSource(s);
+            UInt32 alive=0;
+            // A lost route can return with exactly the same device ID.
+            // Let the shared controller handle failures, including a missing
+            // default device, while valid route changes get an immediate tap.
+            if(output && output!=s->output)connectSource(s);
+            else if(!output ||
+                    (readProperty(s->aggregate,kAudioDevicePropertyDeviceIsAlive,kAudioObjectPropertyScopeGlobal,
+                                  sizeof(alive),&alive) && !alive) ||
+                    !readProperty(s->aggregate,kAudioDevicePropertyNominalSampleRate,kAudioObjectPropertyScopeGlobal,
+                                  sizeof(rate),&rate))
+                atomic_store(&s->status,INPUT_UNAVAILABLE);
+            else if((unsigned)(rate+.5)!=s->rate)connectSource(s);
         }});
     }
     return status;

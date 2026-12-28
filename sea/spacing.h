@@ -11,7 +11,8 @@ static void spaceSchools(void){
     int yielding[N]={0};
     for(int i=1;i<N;i++)if(exposed(i) && fish[i].x>=-Q(65) && fish[i].x<=Q(span+65)){
         list[n++]=i;
-        yielding[i]=inSchool(i) && canYield(i);
+        // A visitor joining a file or following food gives way too.
+        yielding[i]=(inSchool(i) || (openFry(i) && (swim[i].guide || swim[i].meal))) && canYield(i);
     }
     for(int j=0;j<n;j++){
         int i=list[j];
@@ -81,6 +82,10 @@ static void coastThroughTurns(const Pt before[N]){
             int steer=playingBallet()?156+(int)(danceWeight(i)*244):338;
             dx=follow(a->glideX,dx,steer);
             dy=follow(a->glideY,dy,steer);
+        }
+        // Contact can end later in this same tick (capture, food, exit).
+        // Keep the speed bound through that handoff, including sharp turns.
+        if(a->age>1){
             double speed=hypot(dx,dy);
             if(speed>Q(7)){
                 dx=(int)(dx*Q(7)/speed);

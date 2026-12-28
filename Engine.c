@@ -93,6 +93,10 @@ void setOceanAspect(double ratio){
     if(life.routine==DASH && life.scrap)life.morsel.x=life.destination+life.side*Q(33);
     crab.home=cap(crab.home+dx,Q(47),Q(span-48));
     crab.refuge=cap(crab.refuge+dx,Q(48),Q(span-49));
+    for(int j=0;j<FLECKS;j++)if(motes[j].life){
+        motes[j].x+=shift;
+        if(motes[j].x<0 || motes[j].x>Q(span))motes[j].life=0;
+    }
     goal.x=cap(goal.x+dx,Q(9),Q(span-10));
     // An oyster belongs to the coastline, which can change on resize.
     if(crab.mode==PROBE || life.routine==CRUSH)state(ROAM);
@@ -160,6 +164,7 @@ int sightings(Sighting out[MAX_SIGHTINGS]){
     };
     static const int guideIDs[]={6,7,8,9,9,10,11,11,12,13,14,15};
     Sighting list[COUNT(names)]={0};
+    int fleeing=0,regrouping=0,schoolingNow=0,joining=0,grazing=0,sheltering=0;
     for(int i=0;i<N;i++)if(visible(i)){
         int kind=fish[i].kind;
         int key=kind==YOUNG_WHALE?HUMPBACK:kind==LARGE_FUSILIER?FUSILIER:kind;
@@ -170,23 +175,29 @@ int sightings(Sighting out[MAX_SIGHTINGS]){
         switch(key){
         case GROUPER: case JACK:
             item->behavior=hunter.cleaning?"张嘴接受清洁":hunter.station?"接近清洁站":
-                hunter.returning?"退回礁旁":hunter.locked?"突袭":hunter.target>=0?"盯住猎物":
+                hunter.returning?"退回礁旁":hunter.locked?(key==JACK?"追击猎物":"突袭"):hunter.target>=0?"盯住猎物":
                 hunter.cover && a.dx<95?"礁旁伏击":"巡游";break;
         case WRASSE:item->behavior=hunter.cleaning?"清理嘴边和鳃盖":"清洁站附近";break;
         case FUSILIER:
-            if(!item->behavior || inSchool(i))item->behavior=inSchool(i)?"结群穿行":"游弋";
+            fleeing+=a.escape>0;regrouping+=a.rejoin>0 && inSchool(i);
+            schoolingNow+=inSchool(i);joining+=!!a.guide;grazing+=!!a.meal;
+            item->behavior=fleeing>1?"分散避险":fleeing?"急转闪避":
+                regrouping?"重新聚群":grazing>1?"分头抢食":grazing?"追逐浮食":joining?"散鱼跟队":schoolingNow?"结群穿行":"游弋";
             break;
         case BUTTERFLY:
-            if(a.action && fish[i].tilt>90)item->behavior="低头啄食";
+            if(waitsForMate())item->behavior="等候同伴";
+            else if(a.action && fish[i].tilt>90)item->behavior="低头啄食";
             else if(!item->behavior)item->behavior="沿礁觅食";
             break;
         case HUMPBACK:
             item->behavior=visible(CALF) && visible(BIG)?"母幼同行":
                 kind==YOUNG_WHALE?"幼鲸":"过境";break;
         case CHROMIS:
-            if(!item->behavior || a.alarm)item->behavior=a.alarm?"钻入珊瑚":"珊瑚上方悬游";
+            sheltering+=!!a.alarm;
+            if(sheltering)item->behavior="钻入珊瑚";
+            else if(!item->behavior || a.meal)item->behavior=a.meal?"追逐浮食":"珊瑚上方悬游";
             break;
-        case DARTFISH:item->behavior=a.alarm?"回洞避险":a.action?"啄食":"迎流悬停";break;
+        case DARTFISH:item->behavior=a.alarm?"回洞避险":a.meal?"追逐浮食":a.action?"啄食":"迎流悬停";break;
         case SHRIMPGOBY:item->behavior=a.action?"甩尾报警":a.alarm?"缩回沙洞":"为枪虾放哨";break;
         case FLYING:item->behavior=a.action?"跃出水面":"近表层疾游";break;
         }

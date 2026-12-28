@@ -8,11 +8,14 @@
 #include <string.h>
 
 struct MusicInput { MusicMeter *meter; };
-static int opens,closes;
+static int opens,closes,failOpen;
+static MusicStatus device=INPUT_READY;
 static MusicInput endpoint;
 MusicInput *playbackOpen(void){
     assert(!endpoint.meter);
-    ++opens;endpoint.meter=meterCreate();
+    ++opens;
+    if(failOpen)return NULL;
+    endpoint.meter=meterCreate();
     assert(endpoint.meter);
     return &endpoint;
 }
@@ -23,7 +26,7 @@ void playbackClose(MusicInput *input){
 MusicStatus playbackRead(MusicInput *input,double dt,MusicFrame *out){
     assert(input==&endpoint && input->meter);
     meterRead(input->meter,dt,out);
-    return INPUT_READY;
+    return device;
 }
 static float peak(const float *values,int *index){
     int k=0;
@@ -195,6 +198,56 @@ static void checkModes(void){
         musicSwitch(MUSIC_OFF);assert(growth()==save);
     }
 }
+static void checkReconnect(void){
+    unsigned saved=growth();
+    musicSelectStyle(SEA_BALLET);
+    int before=opens;
+    failOpen=1;
+    musicSwitch(MUSIC_LIVE);
+    int gaps[]={1,2,4,8,16,30,30};
+    for(int k=0;k<7;k++){
+        assert(musicStatus()==INPUT_UNAVAILABLE && musicRetrySeconds()==gaps[k]);
+        musicTick(gaps[k]-.04);
+        assert(opens==before+k+1 && musicRetrySeconds()==1);
+        if(k==6)failOpen=0;
+        musicTick(.04);
+        assert(opens==before+k+2);
+    }
+    // A pending permission prompt must not create a second audio input.
+    device=INPUT_STARTING;
+    before=opens;
+    for(int i=0;i<80;i++)musicTick(.5);
+    assert(opens==before && !musicRetrySeconds() && endpoint.meter);
+    device=INPUT_READY;
+    for(int i=0;i<160;i++)musicTick(.25);
+    assert(musicStatus()==MUSIC_WAITING && opens==before);
+    device=INPUT_UNAVAILABLE;musicTick(.04);
+    assert(musicRetrySeconds()==1 && !endpoint.meter);
+    musicTick(1);
+    device=INPUT_READY;
+    for(int j=0;j<6;j++){
+        tone(endpoint.meter,48000,j,2,66,.5f);musicTick(.04);
+    }
+    assert(opens==before+1 && musicStatus()==MUSIC_PLAYING && musicStyle()==SEA_BALLET);
+    // Briefly available devices do not reset the failure budget.
+    device=INPUT_UNAVAILABLE;musicTick(.04);
+    assert(musicRetrySeconds()==2);
+    before=opens;
+    musicSuspend(1);musicTick(120);
+    assert(!musicRetrySeconds() && opens==before);
+    musicSuspend(0);musicTick(.04);
+    assert(opens==before+1 && musicRetrySeconds()==1);
+    musicSwitch(MUSIC_OFF);musicTick(120);
+    assert(!musicRetrySeconds() && opens==before+1 && !endpoint.meter);
+    musicSwitch(MUSIC_LIVE);musicTick(.04);
+    musicSwitch(MUSIC_DEMO);musicTick(3);
+    assert(opens==before+2 && !musicRetrySeconds() && !endpoint.meter);
+    device=INPUT_UNSUPPORTED;
+    musicSwitch(MUSIC_LIVE);musicTick(.04);musicTick(120);
+    assert(opens==before+3 && !endpoint.meter && !musicRetrySeconds());
+    musicSwitch(MUSIC_OFF);device=INPUT_READY;
+    assert(growth()==saved);
+}
 int main(void){
     checkTone(44100,2,63,.15);checkTone(48000,0,1000,.27);
     checkTone(48000,1,8120,.37);checkTone(96000,2,7200,.27);
@@ -205,6 +258,8 @@ int main(void){
     checkLivingReef();
     puts("PASS original plants, single fish silhouettes, silence, sightings, feeding and growth during music");
     checkModes();
+    checkReconnect();
+    puts("PASS automatic reconnect, cap, stable reset, silence, recovery, pending permission and cancellation");
     puts("PASS music modes, no device access during preview, auto-return, resize, 6 crabs, suspension, unchanged state on redraw");
     return 0;
 }

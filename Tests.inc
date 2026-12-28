@@ -38,11 +38,32 @@ int main(void){@autoreleasepool{
     OceanApp *app=[OceanApp new];
     NSString *suite=[@"local.prism.qa." stringByAppendingString:NSUUID.UUID.UUIDString];
     app.prefs=[[NSUserDefaults alloc] initWithSuiteName:suite];
+    if(@available(macOS 14.2,*)){
+        assert([app offerMusicOnLaunch:@[@"SeaWindow"]]);
+        for(NSString *arg in @[@"--clock",@"--clock-chase",@"--music",@"--music-preview",@"--guide",@"--kelp-controls"])
+            assert((![app offerMusicOnLaunch:@[@"SeaWindow",arg]]));
+    }
     NSScreen *primary=NSScreen.mainScreen;
     NSRect a=primary.visibleFrame;
     NSRect old=NSMakeRect(NSMaxX(a)-200,NSMinY(a)+20,180,180);
     [app.prefs setObject:NSStringFromRect(old) forKey:@"placement"];
     [app setUp:12345];
+    assert(![app offerMusicOnLaunch:@[@"SeaWindow"]]);
+    assert(app.hourly && musicMode()==MUSIC_OFF);
+    app.welcome=[app newWelcome];
+    NSButton *later=nil,*live=nil,*preview=nil;
+    for(NSView *view in app.welcome.contentView.subviews)if([view isKindOfClass:NSButton.class]){
+        NSButton *button=(NSButton*)view;
+        if(button.action==@selector(previewClock:))preview=button;
+        if(button.action==@selector(welcomeMusic:)){
+            if(button.tag==1)live=button;
+            else later=button;
+        }
+    }
+    assert(later && live && preview && live.target==app);
+    [app welcomeMusic:later];
+    assert(!app.welcome && app.hourly && musicMode()==MUSIC_OFF);
+    puts("PASS first launch invitation, opt-out, no duplicate on restart or CLI, hourly on");
     assert(NSWidth(app.panel.frame)==540 && NSHeight(app.panel.frame)==180);
     assert(NSMaxX(app.panel.frame)==NSMaxX(old));
     NSMenu *ratio=[[app controls] itemWithTitle:@"横向视野"].submenu;
@@ -261,6 +282,30 @@ int main(void){@autoreleasepool{
     puts("PASS time then reminder on each screen, default/custom/invalid/long, snapshot and cancellation");
     [app.panel orderOut:nil];[app schedule];
     assert(NSApp.keyWindow==originalKey && editor.firstResponder==text);
+    [app show];
+    [app checkClock:top-1 reset:YES];
+    assert([app playLetter:@"收到"]);
+    NSPanel *letter=app.clockPanel;
+    [app checkClock:top reset:NO];
+    assert(app.clockPanel==letter && app.activeText);
+    [app endClock];[app checkClock:top+12 reset:NO];
+    assert(app.clockPanel && !app.activeText && app.clockHour==0 && app.clockMinute==0);
+    [app endClock];[app checkClock:top+12 reset:NO];assert(!app.clockPanel);
+    for(int h=1;h<=24;h++){
+        time_t at=top+3600*h;
+        assert(!clockDue(&w,at-1,1,1,0,&hour));
+        assert(clockDue(&w,at,0,1,0,&hour) && hour==h%24);
+        assert(!clockDue(&w,at,0,1,0,&hour));
+    }
+    assert(!clockDue(&w,top-1,1,1,0,&hour));
+    assert(!clockDue(&w,top,0,1,1,&hour));
+    assert(!clockDue(&w,top+60,0,1,0,&hour));
+    assert(!clockDue(&w,top-1,1,1,0,&hour));
+    assert(!clockDue(&w,top,0,1,1,&hour));
+    assert(!clockDue(&w,top+2,1,1,0,&hour));
+    assert(!clockDue(&w,top+3,0,1,0,&hour));
+    [app.panel orderOut:nil];[app schedule];
+    puts("PASS 24 hour boundaries, single deferred chime after letter, expiry and wake cancellation");
     puts("PASS hourly fish clock, midnight, wake, preview, transparent input, placement and cleanup");
     assert([m itemWithTitle:@"此刻的海窗"].submenu.numberOfItems>0);
     assert(crabLook()==RED_CLAW);

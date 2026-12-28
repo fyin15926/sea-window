@@ -12,6 +12,7 @@ typedef enum {
 } MusicStatus;
 MusicMode musicMode(void);
 MusicStatus musicStatus(void);
+int musicRetrySeconds(void);
 MusicStyle musicStyle(void);
 void musicSelectStyle(int style);
 void musicSwitch(MusicMode mode);

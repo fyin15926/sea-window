@@ -183,7 +183,7 @@ static void checkDance(void){
                 if(visible(i) && fish[i].dir!=pods[(i-SCHOOL)/MEMBERS].dir)turns++;
                 assert(fish[i].y>=Q(9) && fish[i].y<=Q(174));
                 assert(ab(swim[i].heading)<=256);
-                if(swim[i].age>1 && canYield(i) && !swim[i].alert)
+                if(swim[i].age>1)
                     assert(hypot(swim[i].glideX,swim[i].glideY)<=Q(7)+1);
             }
         }
@@ -249,7 +249,134 @@ static void kelpChecks(void){
     sceneSetKelp(kelpDefaults());
     setOceanMusic(NULL,KELP_ONLY,0);
 }
+// A local alarm takes time to travel. Reversing the slot order cannot
+// trigger a chain in one frame. A third hop or a distant school stays calm.
+static void escapeChain(int dir){
+    emptyReef();
+    arrive(BIG,dir,100,78,JACK,2,365,0);
+    fish[BIG].y=Q(78);
+    int first=SCHOOL+4;
+    for(int k=0;k<5;k++){
+        int i=first-k;
+        arrive(i,-dir,0,70,FUSILIER,2,330,0);
+        fish[i].x=lip(fish[BIG]).x+dir*Q(58+64*k);
+        fish[i].y=Q(70);swim[i].caution=74;
+    }
+    hunter=(Hunter){.target=first,.id=fish[first].pass,.locked=4};
+    fish[BIG].kind=HUMPBACK;senseDanger();assert(!swim[first].panic);
+    fish[BIG].kind=JACK;hunter.station=40;senseDanger();assert(!swim[first].panic);
+    hunter.station=0;
+    senseDanger();
+    assert(swim[first].peel && swim[first].evade<0 && !swim[first-1].escape);
+    assert(pursuitCost(first,dir)<pursuitCost(first-1,dir));
+    for(int t=1;t<=17;t++){
+        for(int k=0;k<5;k++)swim[first-k].age++;
+        senseDanger();
+        if(t<4)assert(!swim[first-1].escape);
+        if(t<8)assert(!swim[first-2].escape);
+        assert(!swim[first-3].escape && !swim[first-4].escape);
+    }
+    assert(swim[first-1].relay==1 && swim[first-2].relay==2);
+    retire(first);arrive(first,dir,175,74,FUSILIER,2,371,0);
+    assert(!swim[first].escape && !swim[first].rejoin && !swim[first].panic);
+}
+
+static void splitAndRejoin(void){
+    emptyReef();
+    shoal(0,342,-1);
+    int i=SCHOOL,j=i+1;
+    for(int k=j+1;k<firstMember(1);k++)swim[k].live=0;
+    arrive(BIG,1,157,77,JACK,2,430,0);
+    fish[BIG].y=Q(77);
+    hunter=(Hunter){.target=i,.id=fish[i].pass,.locked=1};
+    fish[i].x=fish[j].x=Q(274);
+    fish[i].y=Q(65);fish[j].y=Q(89);
+    swim[i].caution=swim[j].caution=95;
+    senseDanger();
+    assert(swim[i].evade==-1 && swim[j].evade==1);
+    int maxGap=0,reversed=0,rejoined=0;
+    for(int t=0;t<126;t++){
+        if(t==16){retire(BIG);hunter=(Hunter){.target=-1};}
+        steer(&pods[0]);
+        moveSmall(i);moveSmall(j);
+        if(t<30)maxGap=max(maxGap,fish[j].y-fish[i].y);
+        reversed+=fish[i].dir==1;
+        rejoined+=!swim[i].escape && swim[i].rejoin && fish[i].dir==-1;
+        assert(swim[i].panic>=0 && swim[j].panic>=0);
+    }
+    assert(maxGap>Q(54) && reversed && rejoined && !swim[i].rejoin && !swim[j].rejoin);
+    assert(ab(fish[i].y-station(&pods[0],i).y)<Q(22));
+}
+
+// Check contact and interruption independently from a particular random sea.
+static void feedingAndCompany(void){
+    emptyReef();
+    arrive(LOW,1,110,96,FUSILIER,1,365,0);
+    arrive(LOW+1,1,112,96,FUSILIER,1,305,0);
+    swim[LOW].caution=swim[LOW+1].caution=45;
+    motes[0]=(Mote){.x=Q(191),.y=Q(96),.age=8,.life=70};
+    motes[1]=(Mote){.x=Q(194),.y=Q(94),.age=7,.life=63};
+    findMeals();
+    assert(swim[LOW+1].meal==1 && !swim[LOW].meal);
+    takeBites();assert(motes[0].life && !swim[LOW+1].full);
+    int cost=pursuitCost(LOW+1,1);
+    swim[LOW+1].panic=12;findMeals();
+    assert(!swim[LOW+1].meal && pursuitCost(LOW+1,1)>cost);
+    assert(swim[LOW].meal);
+    motes[0].x=lip(fish[LOW]).x;
+    takeBites();assert(!motes[0].life && swim[LOW].full && !swim[LOW+1].full);
+    int fed=swim[LOW].full;takeBites();findMeals();
+    assert(swim[LOW].full==fed-1 && !swim[LOW].meal && !growth());
+    beginOcean(53,0);
+    assert(!motes[0].life && !motes[1].life && !swim[LOW].full);
+    emptyReef();
+    arrive(SCHOOL,1,211,67,FUSILIER,1,365,0);
+    arrive(LOW,1,142,133,FUSILIER,1,300,0);
+    int speed=300,y=Q(130);
+    joinWake(LOW,&speed,&y);
+    assert(swim[LOW].guide==SCHOOL && y<Q(130));
+    retire(SCHOOL);arrive(SCHOOL,1,211,67,FUSILIER,1,365,0);
+    joinWake(LOW,&speed,&y);assert(!swim[LOW].guide && swim[LOW].apart);
+    swim[LOW].apart=0;joinWake(LOW,&speed,&y);assert(swim[LOW].guide);
+    swim[LOW].panic=7;joinWake(LOW,&speed,&y);assert(!swim[LOW].guide);
+    arrive(BIG,1,482,80,JACK,2,350,2);
+    swim[LOW].escape=7;swim[LOW].age=5;
+    assert(nearbyFlight(Q(141),Q(153)) && !nearbyFlight(Q(460),Q(153)));
+    swim[LOW].relay=1;assert(!nearbyFlight(Q(141),Q(153)));
+    emptyReef();
+    crab.mode=DIG;crab.scoops=2;crab.age=12;crab.arm=1;
+    driftTick();assert(motes[0].life && motes[0].source==SEDIMENT && motes[0].vy<0);
+    int before=motes[0].x;setOceanAspect(6);
+    assert(motes[0].x==before+Q(217));
+    emptyReef();
+    assert(feed(0));foodLeft=1;goal=(Pt){Q(120),Q(157)};food();
+    assert(motes[0].life && motes[0].source==CRUMB && !growth());
+}
+
+static void butterflyPair(void){
+    emptyReef();
+    arrive(PAIR,1,353,86,BUTTERFLY,3,292,0);
+    arrive(MATE,1,166,125,BUTTERFLY,3,292,0);
+    swim[MATE].interest=100;swim[MATE].partner=fish[PAIR].pass;
+    swim[PAIR].dx=292;swim[PAIR].rest=swim[MATE].rest=150;
+    assert(waitsForMate()==256);
+    moveButterfly(PAIR);assert(swim[PAIR].dx<292);
+    arrive(BIG,1,325,84,JACK,2,443,4);
+    assert(!waitsForMate());
+    retire(BIG);
+    for(int j=0;j<100;j++){moveButterfly(PAIR);moveButterfly(MATE);}
+    assert(!waitsForMate() && fish[PAIR].x>fish[MATE].x+Q(80));
+    fish[PAIR].x=fish[MATE].x+Q(179);
+    assert(waitsForMate());swim[MATE].partner++;
+    assert(!waitsForMate());
+}
 int main(void){
+    butterflyPair();
+    puts("PASS butterflyfish wait, release at danger, catch up and partner identity");
+    feedingAndCompany();
+    puts("PASS drifting food, single bite, satiety, threat priority, local warning, temporary companions and resize");
+    escapeChain(1);escapeChain(-1);splitAndRejoin();
+    puts("PASS two local alarm relays, both directions, split, turn, rejoin, quiet whale and cleaning");
     kelpChecks();
     puts("PASS natural and stereo trajectories match quiet water for 1800 ticks, ranges, gain, brightness and resize");
     timing();checkDance();

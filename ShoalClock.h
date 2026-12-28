@@ -4,8 +4,10 @@
 
 // Local civil hour, with a short grace period for delayed frames. Reset the
 // baseline on launch/resume so crossing several hours asleep never replays one.
-typedef struct { time_t sampled; int64_t hour; } HourWatch;
+typedef struct { time_t sampled,pendingUntil; int64_t hour; int pendingHour; } HourWatch;
 int hourCrossed(HourWatch *watch,time_t now,int reset,int *hour);
+// If a letter or preview owns the overlay, wait only within the same minute.
+int clockDue(HourWatch *watch,time_t now,int reset,int enabled,int busy,int *hour);
 enum { SHOAL_SECONDS=10 };
 // Species values match the offline guide. Select once per round, not per screen.
 enum { CLOCK_JACK=7, CLOCK_FUSILIER=9, CLOCK_CHROMIS=12, CLOCK_FLYING=15 };

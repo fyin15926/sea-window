@@ -25,7 +25,7 @@ static void chromis(int i){
  Swim *a=swim+i;Fish *p=fish+i;
  int x=Q(bay.coral),y=Q(bay.top),phase=(t&1023)*6;
  int rush=bigNear(p->x,p->y,55+a->caution/2) || bigNear(x,y-Q(47),69);
- if(rush || a->panic || (crab.mode==SNAP && ab(crab.x-p->x)<Q(76))){
+ if(rush || nearbyFlight(p->x,p->y) || a->panic || (crab.mode==SNAP && ab(crab.x-p->x)<Q(76))){
     if(!a->alarm)a->alarm=19+pick(56);
     else a->alarm=max(13,a->alarm);
  }else if(a->alarm){
@@ -48,8 +48,12 @@ static void chromis(int i){
     if(foodLeft>0 && ab(goal.x-tx)<Q(30) && ab(goal.y-ty)<Q(24)){
        tx=lerp(tx,goal.x-d*Q(14),148);ty=goal.y;
     }
+    if(a->meal && !a->alarm){
+       Mote m=motes[a->meal-1];
+       tx=lerp(tx,m.x-d*Q(14),211);ty=m.y;
+    }
     double part=0;
-    if(playingBallet() && foodLeft<=0 && hunter.target!=i && crab.target!=i){
+    if(!a->meal && playingBallet() && foodLeft<=0 && hunter.target!=i && crab.target!=i){
        // The coral group answers in order, like a little second choir.
        double q=ballet.beat-.135*(n%3)-.36*row;
        part=ballet.amount*(.63+.37*ballet.solo);
@@ -64,7 +68,7 @@ static void guardBurrow(int i){
  Swim *a=swim+i;Fish *p=fish+i;
  int guard=i==GUARD,home=Q(guard?bay.sand:bay.hole);
  int distance=ab(crab.x-home)/256;
- int danger=bigNear(home,Q(156),guard?67:47) || a->panic ||
+ int danger=bigNear(home,Q(156),guard?67:47) || nearbyFlight(home,Q(147)) || a->panic ||
      distance<(guard?91:crab.mode==NAP?23:crab.mode==DIG?44:58);
  if(guard && span<430)danger=1;
  if(danger){
@@ -93,7 +97,7 @@ static void guardBurrow(int i){
  int d=bay.heading,phase=(a->age&1023)*7+a->phase;
  int tx=home+sn(phase)*9,ty=Q(136)+sn(phase+227)*7;
  // A speck of plankton, an offered star or a disturbance in the sand.
- if(!a->rest && !a->action && !pick(52)){
+ if(!a->meal && !a->rest && !a->action && !pick(52)){
     a->action=19+pick(17);a->interest=Q(40+pick(14));a->visit=d;
  }
  if(a->action){
@@ -106,16 +110,31 @@ static void guardBurrow(int i){
  }
  if(foodLeft>0 && ab(home-goal.x)<Q(56) && ab(goal.y-ty)<Q(42)){
     d=goal.x>home?1:-1;tx=goal.x-d*Q(22);ty=min(Q(154),goal.y);
+ }else if(a->meal){
+    Mote m=motes[a->meal-1];d=p->dir;tx=m.x-d*Q(22);ty=m.y;
  }else if((crab.mode==DIG || crab.mode==NAP) && distance<93 && a->caution<69){
     d=crab.x>home?1:-1;tx=home+d*Q(19);ty=Q(155);
  }
- swimTo(i,tx,ty,a->action?611:318,72,d);
+ swimTo(i,tx,ty,a->action || a->meal?611:318,72,d);
+}
+// Leave the feeding spot free for the other butterflyfish. The lead
+// swimmer only slows while the pair can still see one another.
+static int waitsForMate(void){
+ if(!visible(PAIR) || !visible(MATE) || !sameFish(PAIR,swim[MATE].partner) ||
+    swim[PAIR].action || bigNear(fish[PAIR].x,fish[PAIR].y,49))return 0;
+ int gap=(fish[PAIR].x-fish[MATE].x)*fish[PAIR].dir/256-swim[MATE].interest;
+ return mul(impulse(gap,12,67),256-impulse(gap,128,199));
 }
 static void moveButterfly(int i){
  Swim *a=swim+i;Fish *f=fish+i;
  int dir=f->dir,phase=a->phase+5*a->age,vy=a->home+sn(phase)*8;
  int speed=a->speed,close=bigNear(f->x,f->y,49);
  int together=i==MATE && sameFish(PAIR,a->partner);
+ int waiting=i==PAIR?waitsForMate():0;
+ if(waiting){
+    speed=lerp(speed,67,waiting);
+    vy=lerp(vy,cap(fish[MATE].y-Q(28),Q(49),Q(119)),waiting/2);
+ }
  if(together){
     int gap=(fish[PAIR].x-f->x)*dir/256;
     speed=cap(speed+(gap-a->interest)*5,28,530);
@@ -125,10 +144,11 @@ static void moveButterfly(int i){
  if(close){
     a->action=0;a->rest=52;speed=501;
     vy=fish[BIG].y>f->y?Q(31):Q(144);
- }else if(!a->action && !a->rest && visible(i)){
+ }else if(!a->action && !a->rest && !waiting && visible(i)){
     for(int j=0;j<bay.count;j++){
        int gap=(Q(bay.ledge[j])-f->x)*dir/256;
        if(gap<39 || gap>99)continue;
+       if(together && swim[PAIR].action && swim[PAIR].anchor==Q(bay.ledge[j]))continue;
        if(pick(100)<72){
           a->action=48+pick(54);a->anchor=Q(bay.ledge[j]);
           a->visit=Q(bay.height[j]-18);

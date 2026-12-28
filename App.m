@@ -131,7 +131,7 @@ static NSImage *crabThumbnail(int look){
 
 @class WindowView;
 @interface OceanApp : NSObject <NSApplicationDelegate,NSMenuDelegate,WKNavigationDelegate>
-@property(nonatomic,strong) NSPanel *panel,*kelpPanel;
+@property(nonatomic,strong) NSPanel *panel,*kelpPanel,*welcome;
 @property(nonatomic,strong) NSArray<NSSlider *> *kelpSliders;
 @property(nonatomic,strong) NSArray<NSTextField *> *kelpLabels;
 @property(nonatomic,strong) NSTextField *kelpStatus;
@@ -377,8 +377,58 @@ static NSString *styleName(int i){
     [self applyOptions];
     advanceOcean(1);
 }
+// A fresh profile gets a nonmodal invitation. The clock and the aquarium
+// keep running even if the user leaves this window open.
+-(BOOL)offerMusicOnLaunch:(NSArray<NSString*>*)arguments{
+    if(@available(macOS 14.2,*)){
+        if([self.prefs boolForKey:@"wideV2"])return NO;
+        for(NSString *flag in @[@"--clock",@"--clock-chase",@"--music",@"--music-preview",@"--guide",@"--kelp-controls"])
+            if([arguments containsObject:flag])return NO;
+        return YES;
+    }
+    return NO;
+}
+-(void)welcomeMusic:(NSButton*)sender{
+    [self.welcome close];self.welcome=nil;
+    if(sender.tag==1){
+        [self setMusic:MUSIC_LIVE];
+        [self showKelp:nil];
+    }
+}
+-(NSPanel*)newWelcome{
+    NSPanel *p=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,432,260)
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    p.title=@"欢迎来到海窗";p.releasedWhenClosed=NO;p.restorable=NO;
+    p.hidesOnDeactivate=NO;p.floatingPanel=YES;p.level=NSFloatingWindowLevel;
+    NSView *view=p.contentView;
+    void (^section)(CGFloat,NSString*,NSString*,NSString*)=^(CGFloat y,NSString *symbol,NSString *title,NSString *note){
+        NSImageView *icon=[NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]];
+        icon.frame=NSMakeRect(20,y-4,28,28);icon.contentTintColor=NSColor.systemTealColor;
+        [view addSubview:icon];
+        NSTextField *head=[NSTextField labelWithString:title];
+        head.font=[NSFont boldSystemFontOfSize:15];head.frame=NSMakeRect(58,y,354,22);
+        [view addSubview:head];
+        NSTextField *detail=[NSTextField wrappingLabelWithString:note];
+        detail.textColor=NSColor.secondaryLabelColor;detail.font=[NSFont systemFontOfSize:13];
+        detail.frame=NSMakeRect(58,y-61,350,57);[view addSubview:detail];
+    };
+    section(218,@"clock",self.hourly?@"整点报时已开启":@"整点报时已关闭",
+            @"鱼群会先拼出时间，再拼出「休息一下」。右键海窗，打开「鱼群报时」即可修改提醒。");
+    section(127,@"waveform",@"要让海草跟着音乐起舞吗？",
+            @"开启后，请允许海窗录制系统音频。海窗只在本机分析播放的声音，不用麦克风，也不保存或上传声音。跳过不影响报时。");
+    NSButton *preview=[NSButton buttonWithTitle:@"预览报时" target:self action:@selector(previewClock:)];
+    NSButton *later=[NSButton buttonWithTitle:@"暂不开启" target:self action:@selector(welcomeMusic:)];
+    NSButton *live=[NSButton buttonWithTitle:@"开启音乐模式…" target:self action:@selector(welcomeMusic:)];
+    live.tag=1;later.keyEquivalent=@"\033";
+    preview.frame=NSMakeRect(14,16,104,34);
+    later.frame=NSMakeRect(174,16,104,34);live.frame=NSMakeRect(276,16,142,34);
+    for(NSButton *b in @[preview,later,live])[view addSubview:b];
+    [p center];return p;
+}
 -(void)applicationDidFinishLaunching:(NSNotification*)note{
     self.prefs=NSUserDefaults.standardUserDefaults;
+    BOOL invite=[self offerMusicOnLaunch:NSProcessInfo.processInfo.arguments];
     [self setUp:arc4random()];
     self.item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     self.item.button.image=barMark();
@@ -394,6 +444,10 @@ static NSString *styleName(int i){
         [center addObserver:self selector:@selector(receivePreview:) name:name object:address
               suspensionBehavior:NSNotificationSuspensionBehaviorDrop];
     NSString *request=previewRequest();
+    if(invite){
+        self.welcome=[self newWelcome];
+        [self.welcome orderFrontRegardless];
+    }
     if(request)[self playPreview:[request isEqualToString:ChaseRequest]];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--natural"]){
         musicSelectStyle(KELP_ONLY);[self.prefs setInteger:KELP_ONLY forKey:@"musicStyle"];
@@ -403,7 +457,7 @@ static NSString *styleName(int i){
     if([NSProcessInfo.processInfo.arguments containsObject:@"--kelp-controls"])[self showKelp:nil];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--guide"])[self fieldGuide:nil];
 }
--(void)applicationDidChangeScreenParameters:(NSNotification*)note{[self endClock];if(self.panel)[self correctFrame];}
+-(void)applicationDidChangeScreenParameters:(NSNotification*)note{_watch.pendingUntil=0;[self endClock];if(self.panel)[self correctFrame];}
 -(BOOL)applicationShouldHandleReopen:(NSApplication*)app hasVisibleWindows:(BOOL)visible{
     if(self.panel){
         self.through=NO;[self applyOptions];[self correctFrame];[self show];
@@ -539,13 +593,13 @@ static NSArray<NSData*> *textMasks(NSString *text){
     if(local)[self startClock:local->tm_hour minute:local->tm_min chase:chase];
 }
 -(void)toggleClock:(id)sender{
-    self.hourly=!self.hourly;
+    self.hourly=!self.hourly;_watch.pendingUntil=0;
     [self.prefs setBool:self.hourly forKey:@"hourlyShoal"];
     if(!self.hourly && !self.activeText)[self endClock];
 }
 -(void)checkClock:(time_t)now reset:(BOOL)reset{
     int hour;
-    if(hourCrossed(&_watch,now,reset,&hour) && self.hourly && !self.clockPanel)
+    if(clockDue(&_watch,now,reset,self.hourly,self.clockPanel!=nil,&hour))
         [self startClock:hour minute:0 chase:NO];
 }
 -(void)schedule{
@@ -566,9 +620,11 @@ static NSArray<NSData*> *textMasks(NSString *text){
     double seconds=now-self.lastTime;
     self.lastTime=now;
     MusicStatus before=musicStatus();
+    int retry=musicRetrySeconds();
     MusicMode previous=musicMode();
     if(musicMode()!=MUSIC_OFF)musicTick(seconds);
     if(before!=musicStatus() || previous!=musicMode())[self refreshKelp];
+    else if(retry!=musicRetrySeconds())self.kelpStatus.stringValue=[self musicTitle];
     advanceOcean(1);[self saveCrab];
     self.scene.needsDisplay=YES;
 }
@@ -581,6 +637,7 @@ static NSArray<NSData*> *textMasks(NSString *text){
 }
 -(void)give:(id)sender{[self resume];feed(0);}
 -(void)setMusic:(MusicMode)next{
+    if(next==MUSIC_LIVE){[self.welcome close];self.welcome=nil;}
     if(next!=MUSIC_OFF)[self resume];
     musicSwitch(next);[self refreshKelp];
     self.lastTime=CACurrentMediaTime();
@@ -603,7 +660,7 @@ static NSArray<NSData*> *textMasks(NSString *text){
 -(NSString*)musicTitle{
     switch(musicStatus()){
         case INPUT_UNSUPPORTED:return @"实时模式需要 macOS 14.2 或更高版本";
-        case INPUT_UNAVAILABLE:return @"系统声音未接通 · 请检查权限或输出设备";
+        case INPUT_UNAVAILABLE:return [NSString stringWithFormat:@"系统声音未接通 · %d 秒后自动重连",musicRetrySeconds()];
         case INPUT_STARTING:return @"正在连接系统声音…";
         case MUSIC_DEMONSTRATING:return @"无声试跳 · 15 秒后回到鱼缸";
         case MUSIC_PAUSED:return @"音乐模式已暂停";

@@ -10,6 +10,8 @@ typedef struct {
  // For reef fish, anchor is a home in world space and vx is signed.
  int anchor,vx,hide,alarm,rest,action,interest,partner,visit,turn;
  int heading,glideX,glideY;
+ int meal,full,guide,together,apart;
+ int escape,onset,evade,dodgeY,relay,peel,rejoin;
  int live,wait,home,speed,dx,dy,phase,amp,panic,side,caution,age,alert;
 } Swim;
 enum { BIG=0, CALF=1, CLEANER=2, PAIR=3, LOW=4, DART=6, MATE=7, GUARD=8, REEF=9, SCHOOL=14, MEMBERS=10, GROUPS=14, EXTRA=SCHOOL+GROUPS*MEMBERS, N=175, SWIFT=N-1 };

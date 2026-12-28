@@ -70,6 +70,8 @@
     self.kelpSliders=sliders;self.kelpLabels=values;
     self.kelpStatus=label(@"",20,64,386);self.kelpStatus.textColor=NSColor.secondaryLabelColor;
     button(@"恢复默认",@selector(editKelp:),14,18,96).tag=-1;
+    if(@available(macOS 14.2,*))
+        button(@"音频权限…",@selector(audioPrivacy:),108,18,91);
     self.kelpDemo=button(@"无声试跳",@selector(demoMusic:),197,18,104);
     self.kelpLive=button(@"开始跟歌",@selector(toggleMusic:),302,18,104);
     [self refreshKelp];

@@ -422,7 +422,7 @@ static void action(UINT cmd){
             return;
         }
         case HOURLY:{
-            hourly=!hourly;
+            hourly=!hourly;watch.pendingUntil=0;
             DWORD value=hourly;
             if(!testing)RegSetKeyValueW(HKEY_CURRENT_USER,key,L"HourlyShoal",REG_DWORD,&value,sizeof(value));
             if(!hourly&&!tour.letter)endClock();
@@ -501,7 +501,8 @@ static HMENU looksMenu(void){
 static const WCHAR *musicTitle(void){
     switch(musicStatus()){
     case INPUT_STARTING:return L"正在连接系统声音…";
-    case INPUT_UNAVAILABLE:case INPUT_UNSUPPORTED:return L"检查默认播放设备";
+    case INPUT_UNAVAILABLE:return L"系统声音未接通 · 将自动重连";
+    case INPUT_UNSUPPORTED:return L"检查默认播放设备";
     case MUSIC_DEMONSTRATING:return L"无声试跳 · 15 秒后回到鱼缸";
     case MUSIC_PLAYING:return L"正在跟随系统声音";
     case MUSIC_PAUSED:return L"音乐模式已暂停";
@@ -632,7 +633,7 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(wp==CLOCK_TIMER){clockFrame();return 0;}
             if(wp==ANIMATE && !asleep && !hidden && !paused){
                 int hour;
-                if(hourCrossed(&watch,time(NULL),0,&hour) && hourly && !band.hwnd)startClock(hour,0);
+                if(clockDue(&watch,time(NULL),0,hourly,band.hwnd!=NULL,&hour))startClock(hour,0);
                 ULONGLONG now=GetTickCount64();
                 if(musicMode()!=MUSIC_OFF){
                     MusicStatus status=musicStatus();
@@ -678,7 +679,7 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             }
             return 0;
         case REOPEN: recover();return 0;
-        case WM_DISPLAYCHANGE: endClock();prefs.box=fit(prefs.box);draw();return 0;
+        case WM_DISPLAYCHANGE: watch.pendingUntil=0;endClock();prefs.box=fit(prefs.box);draw();return 0;
         case WM_DPICHANGED: case WM_SETTINGCHANGE:
             prefs.box=fit(prefs.box);draw();return 0;
         case WM_POWERBROADCAST:
