@@ -1,12 +1,16 @@
 # 海窗 · Sea Window
 
-海窗是一款可以养螃蟹的桌面字符鱼缸。**每到整点，同一群鱼先拼出时间，再摆尾转弯，游成一句「休息一下」。**
+海窗是一款可以养螃蟹的桌面字符鱼缸。**留意右上方落下的星星。抢到它的那条小鱼，转眼就被蓝鳍鲹盯上了。**
 
-![黄尾乌尾鮗躲开蓝鳍鲹的追逐，先拼出 18:00，再拼出「休息一下」](鱼群报时.gif)
+![金色小鱼抢到食物星，蓝鳍鲹追上来，鱼群向两侧逃开，随后重新聚群](鱼群互动.gif)
 
 **[下载 Mac 1.14.4 正式版（通用）](https://github.com/fyin15926/sea-window/releases/download/v1.14.4/SeaWindow-macOS.zip)** · **[下载 Windows 1.14.4 x64 试用版](https://github.com/fyin15926/sea-window/releases/download/v1.14.4/SeaWindow-Windows-x64-Beta1.zip)** · [下载独立离线图鉴](https://github.com/fyin15926/sea-window/releases/download/v1.14.4/SeaWindow-Guide.html) · [版本说明与源码](https://github.com/fyin15926/sea-window/releases/tag/v1.14.4)
 
-**1.14.4 新玩法** · 点一下海窗投喂，看看谁先抢到食物。蓝鳍鲹会盯上落单的小鱼，附近的同伴会接连闪避。等危险过去，散鱼又会跟上路过的队伍。右键打开「此刻的海窗」可以看它们正在做什么。
+点一下海窗投喂，再试一次，结果可能就不同了。小鱼会根据同伴的位置、食物和危险改变游向。右键打开「此刻的海窗」，可以看它们正在忙什么。
+
+**每到整点，同一群鱼先拼出时间，再摆尾转弯，游成一句「休息一下」。**
+
+![黄尾乌尾鮗躲开蓝鳍鲹的追逐，先拼出 18:00，再拼出「休息一下」](鱼群报时.gif)
 
 **海窗原生 Windows 版**由 [@9iliudar](https://github.com/9iliudar) 开发，感谢他通过 [PR #1](https://github.com/fyin15926/sea-window/pull/1) 把海窗带到 Windows 桌面！
 
