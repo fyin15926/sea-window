@@ -1,3 +1,11 @@
+// Keep travelling schools near the surface. Each rank follows the
+// original trail, with two depths for schools passing one another.
+static int surfaceLane(int band){return band?78:50;}
+static int surfaceCourse(int band,int previous,int first){
+ int center=surfaceLane(band);
+ if(first)return center+pick(17)-8;
+ return center+(previous<center?1:-1)*(3+pick(6));
+}
 // Each school leaves a short trail measured by distance travelled, not time.
 // Ranks sample different parts of it so a bend travels from nose to tail.
 enum { TRACK=512, REACTION=14 };
@@ -41,9 +49,7 @@ static Pt station(const School *s,int i){
 }
 static void steer(School *s){
  if(--s->change<=0){
-    int sign=s->depth>Q(85)?-1:1;
-    int destination=cap(s->depth/256+sign*(29+pick(44)),49,122);
-    s->course=Q(destination);
+    s->course=Q(surfaceCourse(s->band,s->depth/256,0));
     s->change=86+pick(114);
  }
  if(--s->dwell<=0){
@@ -91,8 +97,7 @@ static void shoal(int g,int center,int dir){
    tint=(tint+1)%5;
  }
  School *s=pods+g;
- int level=(g&1)?98+pick(20):52+pick(22);
- if(!g && schoolCount()==1)level=65+pick(38);
+ int level=surfaceCourse(g&1,0,1);
  int head=center<0?(dir>0?-40:span+40):center+dir*(shapes[style][n-1][0]/2);
  *s=(School){.dir=dir,.head=Q(head)*dir,.depth=Q(level),.speed=338,.cruise=338,
              .phase=pick(1024),.band=g&1,.shade=tint,.wait=29+pick(87)};
@@ -100,7 +105,7 @@ static void shoal(int g,int center,int dir){
  int paletteID=(int[]){2,3,5,6,1}[tint];
  // Give a school already in view a curved wake on the very first frame.
  for(int j=-2;j<TRACK-2;j++)
-    s->trail[((s->head>>8)-j)&(TRACK-1)]=s->depth+sn(s->phase-j*3)*15;
+    s->trail[((s->head>>8)-j)&(TRACK-1)]=s->depth+sn(s->phase-j*3)*9;
  s->depth+=sn(s->phase)*8;
  for(int k=0;k<n;k++){
     int i=firstMember(g)+k;

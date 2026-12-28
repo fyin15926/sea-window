@@ -119,6 +119,8 @@ void setOceanAspect(double ratio){
             visitor(i,1);
         }
     }
+    findRoots();
+    if(tide.on || tide.plantsOnly)tuneKelp(&tide.sound,.04);
     if(t==0){
         openShoals();
     }
@@ -127,6 +129,7 @@ void beginOcean(uint32_t seed,uint32_t progress){
 #ifdef __APPLE__
     prepare();
 #endif
+    setOceanMusic(NULL,REEF_BEATS,0);
     span=217;
     start_seeded(seed);restore_growth(progress);
 }
@@ -206,7 +209,9 @@ void paintCrabPortrait(const OceanPainter *paint,void *context,int look){
     void *savedWorld=world;
     crab=(Resident){.x=Q(55),.y=Q(37),.extension={256,256},.blink=40,.meals=9,.arm=1};
     lookID=look;painter=paint;world=context;t=0;
+    int on=tide.on;tide.on=0;
     drawCrab();
+    tide.on=on;
     painter=savedPainter;world=savedWorld;t=clock;lookID=previous;crab=saved;life=habits;
 }
 #ifdef __APPLE__

@@ -3,12 +3,13 @@
 #import <WebKit/WebKit.h>
 #import "Engine.h"
 #import "ShoalClock.h"
+#import "MusicMode.h"
 #import "growth.h"
 #import "LetterWindow.h"
 #import "LetterMask.h"
 
 // A command-line preview must never start a second AppKit event loop while
-// the aquarium is running. Only accept these two playback requests, no payload.
+// the aquarium is running. Only the clock previews accept interprocess requests, no payload.
 static NSString *const ClockRequest=@"local.prism.SeaWindow.preview";
 static NSString *const ChaseRequest=@"local.prism.SeaWindow.chase";
 static NSString *previewRequest(void){
@@ -124,7 +125,13 @@ static NSImage *crabThumbnail(int look){
 
 @class WindowView;
 @interface OceanApp : NSObject <NSApplicationDelegate,NSMenuDelegate,WKNavigationDelegate>
-@property(nonatomic,strong) NSPanel *panel;
+@property(nonatomic,strong) NSPanel *panel,*kelpPanel;
+@property(nonatomic,strong) NSArray<NSSlider *> *kelpSliders;
+@property(nonatomic,strong) NSArray<NSTextField *> *kelpLabels;
+@property(nonatomic,strong) NSTextField *kelpStatus;
+@property(nonatomic,strong) NSButton *kelpLive,*kelpDemo;
+@property(nonatomic,strong) NSPopUpButton *kelpStyles;
+@property(nonatomic) uint32_t kelp;
 @property(nonatomic,strong) NSWindow *guideWindow;
 @property(nonatomic,strong) WKWebView *atlas;
 @property(nonatomic,strong) WindowView *scene;
@@ -135,6 +142,11 @@ static NSImage *crabThumbnail(int look){
 @property(nonatomic,strong) NSData *activeText;
 @property(nonatomic,strong) NSEnumerator<NSData*> *remainingText;
 @property(nonatomic,strong) NSPanel *clockPanel;
+@property(nonatomic,strong) NSWindow *reminderWindow;
+@property(nonatomic,strong) NSTextField *reminderField,*reminderNote;
+@property(nonatomic,strong) NSArray<NSData*> *reminderMasks;
+@property(nonatomic,strong) NSScreen *clockDisplay;
+@property(nonatomic) NSUInteger reminderPage;
 @property(nonatomic,strong) NSTimer *clockTimer;
 @property(nonatomic) CFTimeInterval clockStart;
 @property(nonatomic,strong) NSEnumerator<NSScreen*> *clockScreens;
@@ -240,7 +252,9 @@ static NSImage *crabThumbnail(int look){
     if(!self.moving){
         if(!self.edge && !self.scaling){
             [self.owner resume];
-            feed((unsigned)MAX(1,event.locationInWindow.x*217/NSHeight(self.bounds)));
+            double pos=MAX(1,event.locationInWindow.x*217/NSHeight(self.bounds));
+            if(musicMode()!=MUSIC_OFF)musicClick(pos);
+            feed((unsigned)pos);
         }
         return;
     }
@@ -251,7 +265,13 @@ static NSImage *crabThumbnail(int look){
 }
 @end
 
+static NSString *styleName(int i){
+    return @[@"海底音乐剧 · 全员起舞",@"双声潮汐 · 左右海草",@"鱼群领舞 · 鱼列起伏",
+             @"海窗合奏 · 海草和鱼群",@"自然巡游 · 仅海草跟歌"][i];
+}
 @implementation OceanApp
+#include "KelpPanel.inc"
+#include "ClockReminder.inc"
 -(void)saveCrab{
     uint32_t now=growth();
     if(now!=self.lastProgress){
@@ -310,6 +330,10 @@ static NSImage *crabThumbnail(int look){
 }
 -(void)setUp:(uint32_t)seed{
     [self.prefs registerDefaults:@{@"top":@YES,@"hourlyShoal":@YES,@"growth":@(ORIGINAL_GROWTH)}];
+    [self.prefs registerDefaults:@{@"musicStyle":@(KELP_ONLY)}];
+    musicSelectStyle((int)[self.prefs integerForKey:@"musicStyle"]);
+    self.kelp=kelpChecked((uint32_t)[self.prefs integerForKey:@"kelpRange"]);
+    sceneSetKelp(self.kelp);
     self.hourly=[self.prefs boolForKey:@"hourlyShoal"];
     self.pinned=[self.prefs boolForKey:@"top"];
     self.through=[self.prefs boolForKey:@"pass"];
@@ -366,6 +390,12 @@ static NSImage *crabThumbnail(int look){
               suspensionBehavior:NSNotificationSuspensionBehaviorDrop];
     NSString *request=previewRequest();
     if(request)[self playPreview:[request isEqualToString:ChaseRequest]];
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--natural"]){
+        musicSelectStyle(KELP_ONLY);[self.prefs setInteger:KELP_ONLY forKey:@"musicStyle"];
+    }
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--music-preview"])musicSwitch(MUSIC_DEMO);
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--music"])musicSwitch(MUSIC_LIVE);
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--kelp-controls"])[self showKelp:nil];
     if([NSProcessInfo.processInfo.arguments containsObject:@"--guide"])[self fieldGuide:nil];
 }
 -(void)applicationDidChangeScreenParameters:(NSNotification*)note{[self endClock];if(self.panel)[self correctFrame];}
@@ -376,6 +406,7 @@ static NSImage *crabThumbnail(int look){
     return YES;
 }
 -(void)applicationWillTerminate:(NSNotification*)note{
+    musicSwitch(MUSIC_OFF);
     [self.letters disconnect];
     [NSDistributedNotificationCenter.defaultCenter removeObserver:self];
     [self endClock];[self saveCrab];[self rememberFrame];[self.timer invalidate];
@@ -386,19 +417,34 @@ static NSImage *crabThumbnail(int look){
     [self.clockTimer invalidate];self.clockTimer=nil;
     [self.clockPanel orderOut:nil];self.clockPanel=nil;
     self.clockScreens=nil;self.activeText=nil;self.remainingText=nil;
+    self.clockDisplay=nil;self.reminderMasks=nil;self.reminderPage=0;
 }
 -(void)nextClockScreen{
     [self.clockPanel orderOut:nil];self.clockPanel=nil;
     NSScreen *screen=nil;
     ClockView *v=nil;
     if(self.remainingText){
+        // Peer messages stay on the primary display, separate from the clock.
         self.activeText=self.remainingText.nextObject;
-        if(!self.activeText){[self endClock];return;}
-        self.clockScreens=@[NSScreen.screens.firstObject].objectEnumerator;
-    }
-    while((screen=self.clockScreens.nextObject)){
-        v=[[ClockView alloc] initOn:screen hour:self.clockHour minute:self.clockMinute visit:self.activeText?(ShoalVisit){arc4random(),CLOCK_FUSILIER,0}:self.visit mask:self.activeText];
-        if(v)break;
+        screen=NSScreen.screens.firstObject;
+        if(self.activeText && screen)
+            v=[[ClockView alloc] initOn:screen hour:0 minute:0
+                 visit:(ShoalVisit){arc4random(),CLOCK_FUSILIER,0} mask:self.activeText];
+    }else{
+        // Finish the phrase on this display before moving to the next.
+        while(!v){
+            NSData *mask=nil;
+            if(self.clockDisplay && self.reminderPage<self.reminderMasks.count){
+                screen=self.clockDisplay;
+                mask=self.reminderMasks[self.reminderPage++];
+            }else{
+                screen=self.clockScreens.nextObject;
+                if(!screen)break;
+                self.clockDisplay=screen;self.reminderPage=0;
+            }
+            v=[[ClockView alloc] initOn:screen hour:self.clockHour minute:self.clockMinute visit:self.visit mask:mask];
+            if(!v && !mask)self.clockDisplay=nil;
+        }
     }
     if(!v){[self endClock];return;}
     NSRect strip=NSOffsetRect(v.frame,NSMinX(screen.frame),NSMidY(screen.frame)-NSHeight(v.frame)/2);
@@ -419,7 +465,7 @@ static NSImage *crabThumbnail(int look){
 }
 -(void)clockFrame:(NSTimer*)timer{
     double elapsed=CACurrentMediaTime()-self.clockStart;
-    if(self.activeText)elapsed*=1.25;
+    if(self.activeText || self.reminderPage)elapsed*=1.25;
     if(elapsed>=SHOAL_SECONDS){[self nextClockScreen];return;}
     ClockView *v=(ClockView*)self.clockPanel.contentView;
     v.elapsed=elapsed;v.needsDisplay=YES;
@@ -434,19 +480,24 @@ static NSImage *crabThumbnail(int look){
     [NSApp activateIgnoringOtherApps:YES];
     [self.letters showWindow:nil];
 }
--(BOOL)playLetter:(NSString*)text{
-    if(self.clockPanel || !self.panel.visible || self.paused || self.asleep || !NSScreen.screens.count)return NO;
-    if(text.length>LETTER_MAX)return NO;
+static NSArray<NSData*> *textMasks(NSString *text){
+    if(text.length>LETTER_MAX)return nil;
     unichar chars[LETTER_MAX];LetterPages pages;
     [text getCharacters:chars range:NSMakeRange(0,text.length)];
-    if(!splitLetter(&pages,chars,(int)text.length))return NO;
+    if(!splitLetter(&pages,chars,(int)text.length))return nil;
     NSMutableArray *masks=[NSMutableArray array];
     for(int i=0;i<pages.count;i++){
         NSUInteger n=0;while(pages.lines[i][n])n++;
         NSData *mask=letterMask([NSString stringWithCharacters:pages.lines[i] length:n]);
-        if(!mask)return NO;
+        if(!mask)return nil;
         [masks addObject:mask];
     }
+    return masks;
+}
+-(BOOL)playLetter:(NSString*)text{
+    if(self.clockPanel || !self.panel.visible || self.paused || self.asleep || !NSScreen.screens.count)return NO;
+    NSArray *masks=textMasks(text);
+    if(!masks.count)return NO;
     self.remainingText=masks.objectEnumerator;
     [self beginPlayback];
     return self.clockPanel!=nil;
@@ -467,6 +518,7 @@ static NSImage *crabThumbnail(int look){
     if(!screens.count)return;
     self.visit=chase?(ShoalVisit){arc4random(),CLOCK_FUSILIER,1}:
         nextVisit(arc4random(),(int)[self.prefs integerForKey:@"lastShoal"]);
+    self.reminderMasks=textMasks([self clockReminder]);
     self.clockScreens=screens.objectEnumerator;
     self.clockHour=hour;self.clockMinute=minute;
     [self beginPlayback];
@@ -484,6 +536,7 @@ static NSImage *crabThumbnail(int look){
 }
 -(void)previewClock:(id)sender{[self playPreview:NO];}
 -(void)playPreview:(BOOL)chase{
+    if(self.remainingText)return;
     time_t now=time(NULL);
     struct tm *local=localtime(&now);
     if(local)[self startClock:local->tm_hour minute:local->tm_min chase:chase];
@@ -500,7 +553,9 @@ static NSImage *crabThumbnail(int look){
 }
 -(void)schedule{
     [self.timer invalidate]; self.timer=nil;
-    if(!self.panel.visible || self.paused || self.asleep){[self endClock];return;}
+    BOOL inactive=!self.panel.visible || self.paused || self.asleep;
+    musicSuspend(inactive);[self refreshKelp];
+    if(inactive){[self endClock];return;}
     [self checkClock:time(NULL) reset:YES];
     self.lastTime=CACurrentMediaTime();
     self.timer=[NSTimer timerWithTimeInterval:0.04 target:self selector:@selector(frame:) userInfo:nil repeats:YES];
@@ -511,7 +566,12 @@ static NSImage *crabThumbnail(int look){
     [self checkClock:time(NULL) reset:NO];
     double now=CACurrentMediaTime();
     int steps=MAX(1,MIN(3,(int)round((now-self.lastTime)*25.)));
+    double seconds=now-self.lastTime;
     self.lastTime=now;
+    MusicStatus before=musicStatus();
+    MusicMode previous=musicMode();
+    if(musicMode()!=MUSIC_OFF)musicTick(seconds);
+    if(before!=musicStatus() || previous!=musicMode())[self refreshKelp];
     advanceOcean(steps);[self saveCrab];
     self.scene.needsDisplay=YES;
 }
@@ -523,6 +583,60 @@ static NSImage *crabThumbnail(int look){
     if(!self.panel.visible)[self show];
 }
 -(void)give:(id)sender{[self resume];feed(0);}
+-(void)setMusic:(MusicMode)next{
+    if(next!=MUSIC_OFF)[self resume];
+    musicSwitch(next);[self refreshKelp];
+    self.lastTime=CACurrentMediaTime();
+    self.scene.needsDisplay=YES;
+}
+-(void)toggleMusic:(id)sender{[self setMusic:musicMode()==MUSIC_LIVE?MUSIC_OFF:MUSIC_LIVE];}
+-(void)demoMusic:(id)sender{[self setMusic:musicMode()==MUSIC_DEMO?MUSIC_OFF:MUSIC_DEMO];}
+-(void)retryMusic:(id)sender{[self setMusic:MUSIC_LIVE];}
+-(void)styleMusic:(NSMenuItem*)item{
+    musicSelectStyle((int)item.tag);
+    [self.prefs setInteger:musicStyle() forKey:@"musicStyle"];
+    if(musicMode()==MUSIC_OFF)[self setMusic:MUSIC_DEMO];
+    [self refreshKelp];
+    self.scene.needsDisplay=YES;
+}
+-(void)audioPrivacy:(id)sender{
+    NSURL *url=[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"];
+    [NSWorkspace.sharedWorkspace openURL:url];
+}
+-(NSString*)musicTitle{
+    switch(musicStatus()){
+        case INPUT_UNSUPPORTED:return @"实时模式需要 macOS 14.2 或更高版本";
+        case INPUT_UNAVAILABLE:return @"系统声音未接通 · 请检查权限或输出设备";
+        case INPUT_STARTING:return @"正在连接系统声音…";
+        case MUSIC_DEMONSTRATING:return @"无声试跳 · 15 秒后回到鱼缸";
+        case MUSIC_PAUSED:return @"音乐模式已暂停";
+        case MUSIC_PLAYING:return @"正在跟随系统声音";
+        default:return @"等待播放 · 无反应时请检查音频权限";
+    }
+}
+-(NSMenu*)musicMenu{
+    NSMenu *menu=[[NSMenu alloc] initWithTitle:@"音乐效果"];
+    menu.autoenablesItems=NO;
+    for(int j=0;j<MUSIC_STYLES;j++){
+        int i=styleOrder[j];
+        NSMenuItem *v=[menu addItemWithTitle:styleName(i) action:@selector(styleMusic:) keyEquivalent:@""];
+        v.tag=i;v.target=self;v.state=(int)musicStyle()==i;
+    }
+    [menu addItem:NSMenuItem.separatorItem];
+    if(musicMode()!=MUSIC_LIVE){
+        NSMenuItem *test=[menu addItemWithTitle:musicMode()==MUSIC_DEMO?@"结束试跳":@"无声试跳 15 秒"
+                                          action:@selector(demoMusic:) keyEquivalent:@""];
+        test.target=self;
+        if(musicMode()==MUSIC_OFF)
+            [menu addItemWithTitle:@"选择效果也能试跳，不读取声音" action:NULL keyEquivalent:@""].enabled=NO;
+    }else{
+        [menu addItemWithTitle:@"重新连接系统声音" action:@selector(retryMusic:) keyEquivalent:@""].target=self;
+    }
+    if(@available(macOS 14.2,*)){
+        [menu addItemWithTitle:@"系统音频权限…" action:@selector(audioPrivacy:) keyEquivalent:@""].target=self;
+    }else [menu addItemWithTitle:@"实时模式需要 macOS 14.2+" action:NULL keyEquivalent:@""].enabled=NO;
+    return menu;
+}
 -(void)fieldGuide:(NSMenuItem*)sender{
     NSURL *file=[NSBundle.mainBundle URLForResource:@"index" withExtension:@"html" subdirectory:@"guide"];
 #ifdef TESTING
@@ -595,8 +709,18 @@ static NSImage *crabThumbnail(int look){
                        @"翻沙觅食",@"清理眼柄",@"试探珍珠贝",@"被贝壳吓了一跳",@"伸钳接星星",@"谁抢了我的星星",@"盯着猎物",@"玩泡泡",@"探头张望",
                        @"拾取红树落叶",@"小螯筛沙",@"挥动大螯",@"划水侧游",@"疾跑与停望",@"摆动海葵觅食",@"循迹找贝",@"举起海葵防御",@"退回沙洞"];
     NSString *state=self.paused||!self.panel.visible?@"休息中":moods[display_mood()];
-    add([NSString stringWithFormat:@"海窗  ·  %@",state],NULL,nil);
+    BOOL dancing=musicMode()!=MUSIC_OFF;
+    add([NSString stringWithFormat:@"海窗  ·  %@",dancing?[self musicTitle]:state],NULL,nil);
     add([NSString stringWithFormat:@"小螃蟹吃了 %u 顿   ·   捕猎经验 %u/10",g&0xffffff,g>>24],NULL,nil);
+    [m addItem:NSMenuItem.separatorItem];
+    NSMenuItem *live=add(@"音乐模式",@selector(toggleMusic:),@"waveform");
+    live.state=musicMode()==MUSIC_LIVE;
+    live.toolTip=@"跟随电脑播放的所有声音。在本机分析，不使用麦克风，不保存音频。";
+    if(@available(macOS 14.2,*)){}else live.enabled=NO;
+    NSMenuItem *fx=add(@"音乐效果",NULL,@"slider.horizontal.3");
+    fx.submenu=[self musicMenu];fx.enabled=YES;
+    add(@"海草电平…",@selector(showKelp:),@"slider.vertical.3");
+    if(musicMode()==MUSIC_DEMO)add(@"结束试跳",@selector(demoMusic:),@"stop");
     [m addItem:NSMenuItem.separatorItem];
     add(@"生物对照图鉴",@selector(fieldGuide:),@"book");
     NSMenuItem *guide=add(@"此刻的海窗",NULL,@"fish");
@@ -638,6 +762,7 @@ static NSImage *crabThumbnail(int look){
     NSMenuItem *autoClock=[clockMenu addItemWithTitle:@"整点自动报时" action:@selector(toggleClock:) keyEquivalent:@""];
     autoClock.target=self;autoClock.state=self.hourly;
     [clockMenu addItemWithTitle:@"立即预览" action:@selector(previewClock:) keyEquivalent:@""].target=self;
+    [clockMenu addItemWithTitle:@"自定义提醒…" action:@selector(editReminder:) keyEquivalent:@""].target=self;
     if(self.visit.species){
         [clockMenu addItem:NSMenuItem.separatorItem];
         NSString *kind=self.visit.species==CLOCK_FUSILIER?@"黄尾乌尾鮗":
@@ -676,7 +801,7 @@ static NSImage *crabThumbnail(int look){
     add(@"鼠标穿透",@selector(pass:),nil).state=self.through;
     add(@"移回右下角",@selector(corner:),@"arrow.down.right.square");
     [m addItem:NSMenuItem.separatorItem];
-    if(self.panel.visible)add(self.paused?@"继续游动":@"暂停游动",@selector(pause:),self.paused?@"play":@"pause");
+    if(self.panel.visible)add(dancing?(self.paused?@"继续律动":@"暂停律动"):(self.paused?@"继续游动":@"暂停游动"),@selector(pause:),self.paused?@"play":@"pause");
     add(self.panel.visible?@"隐藏海窗":@"显示海窗",@selector(toggle:),self.panel.visible?@"eye.slash":@"eye");
     [m addItem:NSMenuItem.separatorItem];
     add(@"退出海窗",@selector(quit:),@"power");

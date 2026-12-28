@@ -30,3 +30,7 @@ typedef struct {
     int count, next;
 } LetterPages;
 int splitLetter(LetterPages *pages,const uint16_t *text,int length);
+
+// Local hourly reminder. The input and normalized output are UTF-16.
+// A blank edit selects the built-in phrase. Invalid edits never overwrite it.
+int clockMessage(LetterPages *pages,uint16_t out[LETTER_MAX+1],const uint16_t *text,int length);

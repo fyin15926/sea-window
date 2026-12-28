@@ -10,8 +10,45 @@ static const U palette[][5]={
  {0x6659ff,0xbb62ff,0xff83ed,PINK,ICE}
 };
 #include "softhues.h"
+#include "refrain.h"
+// The fish's own punctuation lights from tail to nose. Its eyes, silhouette,
+// palette and direction remain those of the resident, including during a chase.
+static double flank,fin,song,twist,rejoice;
+static void soundOnFish(Fish f,int dx,int *dy,U *c){
+ double along=norm(.5+.5*dx/Q(halfw[f.kind]));
+ double lit=norm((flank-along+.13)*5.5);
+ double moving=norm(1-fabs(tide.hitAge*3.9-along)*3.4)*tide.sound.hit;
+ if(f.kind==GROUPER || f.kind==JACK || f.kind==HUMPBACK || f.kind==YOUNG_WHALE){
+    int rim=ab(*dy)>Q(8);
+    if(rim)*dy+=(int)(*dy*flank*.16);
+    if(along<.19)*dy+=(int)(Q(4)*sin(tide.shimmer*2)*fin);
+ }
+ *c=fade(*c,256-(int)(46*tide.amount*(1-lit)));
+ if(lit>0 || moving>0)*c=mix(*c,along<.36?LEMON:ICE,(int)(54*lit+106*moving));
+}
 static void ink(int i,int dx,int dy,int ch,int size,U c){
- Fish f=fish[i];int x=f.x+dx*f.dir,y=f.y+mul(dx,f.tilt)+dy;
+ Fish f=fish[i];
+ if(tide.on && tide.amount>0)soundOnFish(f,dx,&dy,&c);
+ if(playingBallet() && (song>0 || twist>0 || rejoice>0)){
+    double along=dx/(double)Q(halfw[f.kind]);
+    double opening=song*unitRamp((along-.15)*1.6);
+    if(ch=='>' && opening>.31 && (f.kind==JACK || f.kind==GROUPER)){
+       ch='o';c=PEARL;
+    }else if((ch=='o' || ch=='@' || ch=='O') && song>.77 && along>.09){
+       ch='^';c=PEARL;
+    }
+    // Compress on the turn, stretch on the kick. The characters remain
+    // readable even at the instant a school reverses its facing.
+    if(f.kind==FUSILIER || f.kind==LARGE_FUSILIER){
+        dx=(int)(dx*(1-.36*twist+.10*rejoice));
+        if(along<-.5)dy-=(int)(Q(4)*rejoice);
+        if(rejoice>.58 && size<2)size++;
+    }
+    if(f.kind==BUTTERFLY || f.kind==FLYING)
+       dy+=(int)(dy*(.34*rejoice-.13*song));
+    c=mix(c,along<-.48?LEMON:PEARL,(int)(96*rejoice));
+ }
+ int x=f.x+dx*f.dir,y=f.y+mul(dx,f.tilt)+dy;
  int light=visibility(i,x,y,4+size*2);
  if(i==CLEANER && hunter.cleaning)light=256;
  if(i==BIG && hunter.cleaning && active(CLEANER))
@@ -51,7 +88,7 @@ static void whale(int i,int beat){
  ink(i,Q(15),Q(12)+sn(beat+250)*3,'/',1,SKY);
  ink(i,Q(71),-Q(20),92,1,SKY);
  ink(i,Q(57),-Q(4),t%103<5?'^':'O',2,PEARL);
- ink(i,Q(65),Q(11),'u',1,PINK);
+ ink(i,Q(65),Q(11),song>.42?'O':'u',song>.42?2:1,PINK);
  ink(i,Q(83),Q(1),')',3,POOL);
  ink(i,Q(72),Q(21),'/',1,POOL);
  // A long trailing pectoral fin and a ridge just behind the head.
@@ -84,6 +121,34 @@ static void drawFish(int i){
  const Fish p=fish[i];int k=p.kind,beat=p.beat;
  if(p.x < -Q(3+halfw[k]) || p.x>Q(span+2+halfw[k]) || ab(p.y-Q(108))>Q(117+halfh[k]))return;
  const U *c=palette[p.palette];
+ if(tide.on && tide.amount>0){
+    double local=swimLevel(p.x);
+    double voice=k==GROUPER||k==JACK||k==HUMPBACK?tide.sound.bass:
+                 k==FLYING||k==CHROMIS?tide.sound.high:tide.sound.mid;
+    flank=norm(.67*local+.33*voice+.22*passingWave(p.x/256.)+.12*tide.sound.hit);
+    fin=norm(flank*.42+tide.sound.hit*.8);
+    beat+=(int)(sn((t&1023)*38+p.pass)*fin*.54);
+ }
+ song=twist=rejoice=0;
+ if(playingBallet() && !swim[i].panic && !swim[i].alarm && i!=eating &&
+    i!=crab.target && i!=hunter.target && !((i==CLEANER || i==BIG) && hunter.cleaning) &&
+    (i!=BIG || (hunter.target<0 && !hunter.hit && !hunter.cover))){
+    double q=ballet.beat;
+    double response=0;
+    if(inSchool(i)){
+       int g=(i-SCHOOL)/MEMBERS;
+       q=countIn(g)-.082*rankNumber(i);
+       response=ballet.amount*bowArc(q);
+       twist=danceWeight(i)*norm(1-swim[i].dx/525.)*norm(ab(swim[i].dy)/490.);
+       if(ballet.figure==ROUND && g==ballet.group)response*=.68;
+    }else if(k!=SHRIMPGOBY && k!=DARTFISH){
+       response=singAt(p.x/256.);
+    }
+    double solo=voiceOf(i);
+    song=norm(response*(.42+.48*ballet.solo+.21*ballet.chorus)+solo);
+    response=norm(response+.75*solo);
+    rejoice=norm(response*(.67+.35*ballet.chorus)+ballet.landing*.24);
+ }
  int hungry=eating==i && foodLeft>=-2 && foodLeft<=6;
  if(k==HUMPBACK){whale(i,beat);return;}
  if(k==YOUNG_WHALE){calf(i,beat);return;}
@@ -160,6 +225,7 @@ static void drawFish(int i){
    for(int j=0;j<4;j++){
      int x=(j*2-3)*pitch/2;
      int flick=j==0?sn(beat)*2:j==1?sn(beat)/2:0;
+     if(!j && tide.on && tide.amount>0)flick+=(int)(sn(beat)*fin*3);
      int tone=j==2?4:j==0?1:2;
      U tint=inSchool(i)?schoolTone(i,tone):c[tone];
      if(j==0)tint=GOLD;

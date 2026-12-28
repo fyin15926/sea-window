@@ -2,42 +2,99 @@
 // All scenery is drawn behind the residents. Fade locally so food, fins and
 // claws stay readable, including when the crab crosses a dense patch.
 static void reef(int x,int y,int ch,int size,U color){
- if(x<-Q(9)||x>Q(span+9))return;
+ if(tide.scan || x<-Q(9)||x>Q(span+9))return;
  int dist=max(ab(x-crab.x)/256-36, (crab.y-y)/256-(lookID==CLASSIC?19:30));
  int light=28+mul(228,smooth(dist*14));
  if(crab.mode==SNAP || crab.mode==CARRY)
     light=min(light,32+mul(224,smooth((max(ab(x-crab.tip.x),ab(y-crab.tip.y))/256-10)*19)));
  light=mul(light,horseShade(x,y));
  light=mul(light,visibility(N,x,y,size?7:5));
+
  if(light>12)type(x,y,ch,size,fade(color,light));
 }
+#include "kelp_draw.h"
 static void bed(int x,int fromBottom,int ch,int size,U color){
  reef(Q(x),Q(216-fromBottom),ch,size,color);
 }
 // Same ordering as the five tall specimens in the field guide.
 enum {TIDE, LIME, DEEP, FERN, LAGOON};
+// Original blades grow from their fixed roots. A new glyph enters at the
+// bottom of the moving tip. The seahorse keeps its exact Y attachment.
 static void stalk(int base,int n,int phase,int lean,int variety){
+ int rest=15*(n-1);
+ if(collecting(base,rest))return;
+ double amount=0,wave=0,extension=0,sway=0,reply=0,glow=0;
+ int natural=n;
+ int blend=kelpMix();
+ if(blend){
+    ReedBand band=reedAt(base);
+    int knot=(base==23 && pony.dir>0) || (base==span-22 && pony.dir<0);
+    if(knot && !pony.rest)blend=mul(blend,256-smooth(pony.anchor*2));
+    double mixIn=blend/256.;
+    wave=tide.on?passingWave(base)*mixIn:0;
+    amount=mixIn*band.power/255.;
+    glow=mixIn*band.peak/255.;
+    if(playingBallet()){
+       sway=coastSway(base)*mixIn;
+       reply=singAt(base)*mixIn;
+    }
+    int height=singingHeight(rest,band.power);
+    extension=mixIn*(height-rest)/15.;
+    n=max(2,n+(int)round(extension));
+ }
+
  static const U tones[][2]={
    {0x006c69,0x34ffb1},{0x006d69,0xc4ff53},{0x062b57,0x009fae},
    {0x005355,0x50ed86},{0x144386,0x30eae5}
  };
  for(int j=0;j<n;j++){
     Pt pt=weedPoint(base,j,phase,lean);
+    if(blend){
+       double a=(double)j/(n-1);
+       // Keep the first stem fixed and interpolate height between characters.
+       double rise=fmax(9.,15*(natural-1+extension));
+       pt.y-=(int)(Q(1)*a*(rise-15*(n-1)));
+       // A bend travels up the blade. Use relative height so a new
+       // segment never jumps ahead of the travelling wave.
+       double curl=sin(tide.glide*2.4+phase*.006-a*1.65)*6+wave*7*tide.beatSide;
+       double bend=norm((j-4.)/6)*amount;
+       pt.x=(int)(pt.x+bend*(Q(base)-pt.x)*.62+Q(1)*curl*a*(amount*.74+glow*.26));
+       pt.x=cap(pt.x,Q(4),Q(span-5));
+    }
+    if(sway || reply){
+       double u=(double)j/(n-1);
+       double arc=sway*(.6*u+.4*u*u);
+       double tilt=base<31?.58:base>span-31?.42:1;
+       double back=norm((n-2.)/6)*tilt;
+       pt.x+=Q(1)*(arc*19*back+reply*4*u*twoStep(ballet.beat-.28*u));
+       pt.x=cap(pt.x,Q(4),Q(span-5));
+       pt.y+=Q(1)*u*arc*arc*5;
+    }
     int tip=j==n-1,side=(j&1)?1:-1;
     int ch=tip?'u':side>0?'(':')';
     if(variety==LAGOON)ch=j%2?'o':'O';
     if(variety==DEEP)ch=tip?'u':j%3?'S':'|';
     if(variety==LIME)ch=tip?39:'|';
     U color=mix(tones[variety][0],tones[variety][1],256*(j+1)/n);
+    if(amount>0 || wave>0 || glow>0){
+       double a=(j+1.)/n;
+       // A flash races from root to tip on a kick, then the tip holds its peak.
+       double ring=norm(1-fabs(tide.hitAge*3.8-a)*3.6)*tide.sound.hit;
+       color=mix(color,tones[variety][1],(int)(117*amount+69*wave));
+       color=mix(color,variety==LIME||variety==FERN?LEMON:ICE,
+                 (int)(150*norm(wave*.73+ring+amount*(tip?.82:.13))));
+       if(tip)color=mix(color,variety==LIME?LEMON:ICE,(int)(glow*88));
+    }
+    if(tip && reply>.21)color=mix(color,PEARL,(int)(108*norm(reply)));
     if(variety==FERN){
        ch=tip?'Y':'|';
        if(!tip && j)for(int d=-1;d<=1;d+=2)
-          reef(pt.x+d*Q(6),pt.y-Q(3),d>0?'/':92,0,color);
+          blade(pt.x+d*Q(6),pt.y-Q(3),d>0?'/':92,0,color);
     }
     if(variety==LAGOON && j%3==1)
-       reef(pt.x+side*Q(9),pt.y-Q(6),'o',0,color);
+       blade(pt.x+side*Q(9),pt.y-Q(6),'o',0,color);
     if(variety==TIDE && tip)ch='Y'; // The seahorse wraps around the paired blades.
-    reef(pt.x,pt.y,ch,1,color);
+    blade(pt.x,pt.y,ch,1,color);
  }
 }
 // Loose angular fragments form ledges, with bright top edges and blue shade.
@@ -56,24 +113,53 @@ static void gravel(int x,int width,U seed){
  }
 }
 static void shoot(int x,int h,int phase,int hue){
+ int rest=8+h;
+ if(collecting(x,rest))return;
+ int blend=kelpMix();
+ ReedBand band=reedAt(x);
+ double level=blend/256.*band.power/255.;
+ if(blend){
+    // Paired shoots keep their fork and stay low beside the stones.
+    double lift=blend/256.*(singingHeight(rest,band.power)-rest);
+    int count=max(0,(int)round(lift/12));
+    for(int j=0;j<count;j++){
+       double f=(double)(j+1)/(count+1);
+       int cx=Q(x)+(int)(Q(4)*f*sin(tide.glide*2+f*3+phase));
+       int cy=Q(207)-(int)(Q(1)*f*lift);
+       U v=mix(hue?0x00b7a4:0x41be75,hue?0x53ffdd:0xc1ee63,(int)(f*226));
+       blade(cx,cy,j%2?'(':')',0,v);
+    }
+    h=max(1,h+(int)round(lift));
+ }
  int drift=sn((t&1023)*6+phase);
  U a=hue?0x00b7a4:0x41be75,b=hue?0x36fada:0xc1ee63;
+ if(level>0)b=mix(b,ICE,(int)(level*122));
  for(int d=-1;d<=1;d+=2){
-    reef(Q(x+5*d)+drift,Q(210),d>0?'/':92,0,a);
-    reef(Q(x+8*d)+drift*2,Q(203-h), '0',0,b);
+    blade(Q(x+5*d)+drift,Q(210),d>0?'/':92,0,a);
+    blade(Q(x+8*d)+drift*2,Q(203-h), '0',0,b);
  }
- if(h>1)reef(Q(x)+drift*2,Q(196),'o',0,b);
+ if(h>1)blade(Q(x)+drift*2,Q(196)-Q(max(0,h-2)),'o',0,b);
 }
 // Coral arms split into uneven forks with tiny luminous polyps.
 static void coral(int x,int height,int mirror,int violet,int phase){
+ if(tide.scan)return;
+ double volume=tide.on?spectrum((double)x/span,.025,0):0;
+ double accent=tide.on?passingWave(x):0;
+ int extra=(int)round((violet?3:4)*volume);
+ height+=extra;
  U foot=violet?0x602ab1:0x9a284e,mid=violet?0xbe64ff:0xff5364;
  U top=violet?0xff96ee:0xffab72;
+ if(volume>0 || accent>0){
+    mid=mix(mid,top,(int)(111*accent));
+    top=mix(top,PEARL,(int)(138*volume));
+    foot=mix(foot,mid,(int)(72*volume));
+ }
  for(int j=0;j<height;j++){
     int base=6+j*12;
     if(!violet){
        for(int d=-1;d<=1;d+=2){
           int last=height-(d==mirror?1:2);
-          if(j<last)bed(x+d*14,base,j==last-1?'^':j?'|':d>0?'/':92,1,mix(mid,top,j*48));
+          if(j<last)bed(x+d*14,base,j==last-1?'^':j?'|':d>0?'/':92,1,mix(mid,top,min(j*48,246)));
        }
        bed(x,base,j==height-1?'^':'|',1,mix(foot,mid,(j+1)*256/height));
        continue;
@@ -94,6 +180,13 @@ static void coral(int x,int height,int mirror,int violet,int phase){
  }
 }
 static void starfish(int x,int phase){
+ if(tide.on && !tide.scan){
+    double ring=passingWave(x);
+    for(int j=-1;j<=1;j++){
+       int lift=(int)(31*ring);
+       if(lift>0)bed(x+j*(8+lift/3),24+lift-j*j*7,j==0?'*':'+',0,fade(LEMON,(int)(ring*251)));
+    }
+ }
  U gold=mix(0xff723a,0xffcb46,128+sn((t&1023)*4+phase)/3);
  bed(x,11,'*',1,0xffb238);
  bed(x,19,'^',1,gold);
@@ -103,11 +196,28 @@ static void starfish(int x,int phase){
 }
 // The two valves move together. A large visitor or a passing crab makes
 // the shell close, then uncover its pearl as the water settles.
+static void shellChoir(int x,int lift,int open);
 static void oyster(int x,U seed){
+ if(tide.scan)return;
  int u=(t%761+seed%761)%761;
  int open=shellOpen(x,seed);
  int lift=Q(14)*open/256;
+ if(playingBallet() && open>80 && !(crab.mode==PROBE && crab.shell==x)){
+    double voice=singAt(x);
+    lift+=open*(13*voice-4*ballet.amount);
+ }
  U rim=0xff99c9,shade=0xde5a9c;
+ if(tide.on && open>84){
+    double k=spectrum((double)x/span,.025,0)*open/256.;
+    rim=mix(rim,PEARL,(int)(k*178));shade=mix(shade,rim,(int)(k*133));
+    for(int j=0;j<6;j++){
+       double alpha=norm(k*6-j);
+       if(alpha<=0)break;
+       int wobble=(int)(sin(j*1.5+tide.glide*3+x)*Q(4));
+       reef(Q(x)+wobble,Q(157-13*j),j%3==0?'o':j%3==1?'.':'+',j%3==0,
+            fade(j%2?PINK:ICE,(int)(216*alpha)));
+    }
+ }
  bed(x,5,'_',1,shade);
  for(int d=-1;d<=1;d+=2){
     bed(x+d*12,8,d<0?92:'/',1,shade);
@@ -120,9 +230,11 @@ static void oyster(int x,U seed){
  reef(Q(x),Q(190)-lift,'^',1,0xffc9bf);
  if(open>84){
     int y=Q(202)-lift/3;
-    reef(Q(x),y,'O',1,fade(0xfff3df,open));
+    int singing=playingBallet() && singAt(x)>.56;
+    reef(Q(x),y,'O',singing?2:1,fade(singing?PEARL:0xfff3df,open));
     if(open>215 && u>360 && u<388)reef(Q(x+6),y-Q(6),'+',0,0xfaffff);
  }
+ if(playingBallet())shellChoir(x,lift,open);
  if(open>230 && u>258 && u<350){
     int a=u-258;
     reef(Q(x)+sn(a*22)*4,Q(171)-a*184,a>46?'o':'.',0,fade(0x77eaff,pulse(a,0,8,60,92)));
@@ -265,6 +377,11 @@ static void drawCrab(void){
  }
  for(int s=-1;s<=1;s+=2){
    Pt end=clawAt(s),base=shoulder(s);
+   if(playingBallet())conductClaw(s,&end);
+   else{
+      int beatLift=clawAccent(s);
+      end.y-=beatLift;end.x+=s*beatLift/6;
+   }
    int action=crab.arm==s && (crab.mode==SNAP || crab.mode==CARRY || crab.mode==MISSED);
    if(lookID!=CLASSIC){
       drawCrabSide(s,end);
@@ -285,7 +402,8 @@ static void drawCrab(void){
    type(end.x,end.y,shut?'v':'V',small?1:2,action?GOLD:stage>=2?HONEY:0xff4535);
    if(stage>0 && !scared && !action && !shut)type(end.x+s*Q(6),end.y-Q(9),'.',0,LEMON);
    type(x+s*Q(16+stage),y,s<0?'(':')',2,stage==3?GOLD:FLAME);
-   int eye=blink?'-':joy?'^':'o';
+   if(crabKick(s)>.62)blink=0;
+   int eye=crabDancing()>.55 && bowArc(ballet.beat)>.67?'^':blink?'-':joy?'^':'o';
    if(asleep)eye=crab.peek==s?'o':'-';
    int lift=0;
    if(wash)eye='-';
@@ -296,11 +414,18 @@ static void drawCrab(void){
    type(x+s*Q(7)+crab.eyes,y-Q(6)+scared*2-lift,eye,1,PEARL);
    for(int j=0;j<2;j++){
      int step=sn(crab.stride+j*512+s*163)*min(3,ab(crab.dx)/86);
-     type(x+s*Q(13+11*j)+step,y+Q(12)+step/2-crab.duck*5,s<0?'/':92,0,j?FLAME:HONEY);
+     int foot=x+s*Q(13+11*j)+step,fy=y+Q(12)+step/2-crab.duck*5;
+     stepFeet(s,j,&foot,&fy);
+     type(foot,fy,s<0?'/':92,0,j?FLAME:HONEY);
    }
  }
  int open=(crab.mode==PROBE && recoil()>40) || (crab.mode==ROBBED && age<15) ||
           (crab.mode==BECKON && foodLeft<=0) || (asleep && sn((t&1023)*18)>130) || crab.mode==SNAP || (crab.mode==CARRY&&age>18) || (crab.mode==PLAY&&age<11);
+ if(crabDancing()>.36 && (bowArc(ballet.beat+.05)>.48 || voiceOf(SINGER_CRAB)>.4))open=1;
+ if(clap()>.83){
+    type(x,y-Q(59),'*',1,LEMON);
+    for(int s=-1;s<=1;s+=2)type(x+s*Q(14),y-Q(56),s<0?92:'/',0,PEARL);
+ }
  if(lookID!=CLASSIC)drawCrabMouth(open);
  else type(x,y+Q(6),open?'o':scared>180?'-':'w',1,open?LEMON:0xff815a);
  if(crab.mode==PLAY)pearl((Pt){x,y},age);

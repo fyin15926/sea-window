@@ -48,7 +48,15 @@ static void chromis(int i){
     if(foodLeft>0 && ab(goal.x-tx)<Q(30) && ab(goal.y-ty)<Q(24)){
        tx=lerp(tx,goal.x-d*Q(14),148);ty=goal.y;
     }
-    swimTo(i,tx,ty,330+a->caution,43,d);
+    double part=0;
+    if(playingBallet() && foodLeft<=0 && hunter.target!=i && crab.target!=i){
+       // The coral group answers in order, like a little second choir.
+       double q=ballet.beat-.135*(n%3)-.36*row;
+       part=ballet.amount*(.63+.37*ballet.solo);
+       tx+=(int)(Q(13)*twoStep(q)*part);
+       ty+=(int)(Q(1)*(9-39*bowArc(q))*part);
+    }
+    swimTo(i,tx,ty,330+a->caution+(int)(part*866),43+(int)(part*227),d);
     a->hide=follow(a->hide,0,19);
  }
 }
@@ -139,7 +147,14 @@ static void moveButterfly(int i){
     }
     if(!--a->action)a->rest=66+pick(68);
  }
- a->dx=follow(a->dx,speed,37);a->dy=follow(a->dy,cap((vy-f->y)/8,-370,370),48);
+ double part=playingBallet() && !close && !a->action?ballet.amount:0;
+ if(part>0){
+    double dance=twoStep(ballet.beat-.14*(i==MATE));
+    vy+=(int)(Q(1)*dance*(together?-28:19)*part);
+    speed+=(int)(126*part*twoStep(ballet.beat+.5*(i==MATE)));
+ }
+ int vmax=370+(int)(part*640);
+ a->dx=follow(a->dx,speed,37);a->dy=follow(a->dy,cap((vy-f->y)/(8-(int)(5*part)),-vmax,vmax),48+(int)(part*109));
  f->x+=dir*a->dx;f->y+=a->dy;f->tilt=follow(f->tilt,pitch?pitch:a->dy/4,12);
  f->beat=(f->beat+18+a->dx/22)&1023;a->age++;
 }
@@ -156,6 +171,8 @@ static void followMother(void){
        ty=Q(16);
        if(p->y<Q(24) || !--a->action){a->rest=122+pick(230);a->action=0;}
     }
+    if(playingBallet() && !a->action)
+       ty-=(int)(Q(18)*bowArc(ballet.beat-.33)*ballet.amount);
     swimTo(CALF,tx,ty,596,38,m.dir);
  }else{
     // The mother has left the field of view. Continue in the same direction.

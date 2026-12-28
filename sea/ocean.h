@@ -11,6 +11,7 @@ static void fleck(int x,int y,int ch,U color,int brightness){
  int k=mul(cap(brightness,0,256),visibility(N,x,y,4));
  if(k>13)type(x,y,ch,0,fade(color,k));
 }
+#include "chorus.h"
 static void water(void){
  // Suspended plankton and air pass straight through the viewing area.
  // Use fixed cells to keep existing specks in place while revealing new water.
@@ -75,21 +76,28 @@ static void food(void){
  if(foodLeft<-27)eating=-1;
 }
 static void tick(void){
+ if(tide.width!=span || tide.layout!=oceanSeed)findRoots();
  t++;
  for(int i=0;i<COUNT(air);i++)if(air[i].life>=0 && ++air[i].life>240)air[i].life=-1;
  visitors();
+ inviteSchool();
  if(active(BIG))moveBig();
+ rehearse();
  for(int i=1;i<N;i++)if(active(i))moveVisitor(i);
+ spaceDancers();
  for(int i=0;i<N;i++)if(active(i)){
     Fish f=fish[i];
-    if((f.dir>0?f.x-Q(span-1):-f.x)>Q(18+halfw[f.kind])){
+    // A fish may face the audience or its own wake mid-turn. Retire it
+    // only when it has actually passed the exit of its school.
+    int route=inSchool(i)?pods[(i-SCHOOL)/MEMBERS].dir:f.dir;
+    if((route>0?f.x-Q(span-1):-f.x)>Q(18+halfw[f.kind])){
        retire(i);
        if(!i)hunter=(Hunter){.target=-1};
        continue;
     }
     if(visible(i) && fish[i].kind!=HUMPBACK && fish[i].kind!=YOUNG_WHALE && pick(365)==0)release(lip(f),pick(2),f.dir);
  }
- mouthContact();inhabit();food();horseTick();watchReef();
+ mouthContact();inhabit();food();horseTick();watchReef();passNote();
  if(horseVisible() && --pony.puff<=0){
     Pt p={pony.x+pony.dir*Q(41),pony.y-Q(24)};
     release(p,1,pony.dir);pony.puff=53+seaRoll(121);
@@ -132,9 +140,45 @@ static void reward(void){
     type(lerp(hand.x,crab.x,k),lerp(hand.y-Q(6),crab.y+Q(6),k),'*',k>128?0:1,LEMON);
  }else if(eating!=N)heart(goal.x,goal.y-Q(15),-foodLeft);
 }
+static void musicBubbles(void){
+ if(!tide.on)return;
+ for(int i=0;i<COUNT(tide.sparks);i++){
+    Spray p=tide.sparks[i];
+    if(p.age>=p.duration || p.y<2 || p.x<0 || p.x>span)continue;
+    int brightness=(int)(244*norm((1-p.age/p.duration)*1.7));
+    fleck((int)(p.x*256),(int)(p.y*256),p.ch,p.color,brightness);
+ }
+}
+static void crestFoam(void){
+ if(tide.fling<=0)return;
+ for(int side=-1;side<=1;side+=2)for(int j=0;j<8;j++){
+    double age=1-tide.fling-j*.018;
+    if(age<=0 || age>=.72)continue;
+    double x=(tide.launch+side*age/.68)*span;
+    if(x<4 || x>span-4)continue;
+    int a=(int)(233*norm((.72-age)*4)*norm(age*12)*(1-j/10.));
+    double arc=sin(age*4.36);
+    double y=179-arc*(96+10*sin(j*1.34))-5*j;
+    if(ab((int)x-crab.x/256)<53 && y>crab.y/256-41)continue;
+    fleck((int)(256*x),(int)(256*y),j==0?'*':j%3==0?'o':'.',j%2?MINT:ICE,a);
+ }
+}
 static void compose(void){
- water();garden();burrows();
+ Resident resting=crab;
+ if(playingBallet())crabPose();
+ water();garden();burrows();musicBubbles();crestFoam();
  for(int i=N-1;i>=0;i--)if(active(i) && !(i==CLEANER && hunter.cleaning))drawFish(i);
  if(hunter.cleaning && active(CLEANER))drawFish(CLEANER);
- drawHorse();fieldMarks();drawCrab();reactions();reward();
+ drawHorse();fieldMarks();bigSolo();answer();
+ // Keep all six original bodies and claws. A free crab hops on accents.
+ // Contact positions for a catch, feeding, hiding or grooming stay exact.
+ int hop=0;
+ if(tide.on && tide.style!=SEA_BALLET && crab.mode==ROAM && !life.routine && crab.scared<=40){
+    double bounce=sin(fmin(3.14159265,tide.hitAge*11.5));
+    hop=(int)(Q(13)*tide.sound.hit*bounce+Q(3)*tide.sound.bass);
+    crab.y-=hop;
+ }
+ drawCrab();
+ crab=resting;
+ reactions();reward();
 }

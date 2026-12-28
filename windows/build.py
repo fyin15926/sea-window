@@ -67,16 +67,18 @@ def main():
     cc = ["zig", "cc", "-target", "x86_64-windows-gnu", "-std=c11", "-O2", "-s",
           "-Wall", "-Wextra", "-Wno-unused-parameter", "-Ibuild", "-Isea"]
     renderer = ["Engine.c", "windows/Raster.c"]
-    run(*cc, *renderer, "ShoalClock.c", "windows/App.c", "build/SeaWindow.res", "-Wl,--subsystem,windows",
-        "-luser32", "-lgdi32", "-lshell32", "-ladvapi32", "-o", "build/SeaWindow.exe")
+    run(*cc, *renderer, "ShoalClock.c", "Music.c", "MusicMode.c", "windows/MusicInput.c",
+        "windows/App.c", "build/SeaWindow.res", "-Wl,--subsystem,windows",
+        "-luser32", "-lcomctl32", "-lgdi32", "-lole32", "-lshell32", "-ladvapi32", "-o", "build/SeaWindow.exe")
     verify_gui(full)
     link = EXE.with_name("SeaLink.exe")
     subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", str(link), "."],
                    cwd=ROOT / "link", env=dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0"), check=True)
     if options.test:
-        # The two engine suites include Engine.c and use assert for test actions.
+        # Engine tests use assert for test actions. Music tests use a fake playback device.
         for name, sources in (("crab-tests", ["CrabTests.c", "windows/Raster.c"]),
                               ("species-tests", ["-DHOST", "SpeciesTests.c"]),
+                              ("music-tests", ["MusicTests.c", "Music.c", "MusicMode.c", "Engine.c"]),
                               ("test-raster", [*renderer, "windows/TestRaster.c"])):
             test = EXE.with_name(name + ".exe")
             run(*cc, "-O0", "-UNDEBUG", *sources, "-o", str(test))

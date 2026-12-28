@@ -18,8 +18,18 @@ static void schooling(int i,int *speed,int *y){
  int g=(i-SCHOOL)/MEMBERS;
  School *s=pods+g;
  Pt aim=station(s,i);
- int along=(aim.x-p->x)*p->dir;
- int vx=s->speed+cap(along/30,-146,162);
+ double align=formation(i);
+ meterStation(i,&aim,align);
+ double balletWeight=danceWeight(i)*align;
+ if(balletWeight>0){
+    DanceMark slot=ballet.marks[i];
+    // Match the school head's velocity. A small anticipation offset keeps
+    // a leap on the beat while an ordinary stroke carries the fish forward.
+    aim.x+=(int)((slot.x*256-aim.x)*balletWeight);
+    aim.y+=(int)((slot.y*256-aim.y)*balletWeight);
+ }
+ int along=(aim.x-p->x)*s->dir;
+ int vx=s->speed+cap(along/(30-(int)(align*21)),-146,162);
  int dy=0,dx=0,weight=0,space=0;
  for(int j=firstMember(g);j<firstMember(g)+MEMBERS;j++)if(i!=j && active(j) && !swim[j].panic){
     int x=ab(p->x-fish[j].x)/256,yGap=ab(p->y-fish[j].y)/256;
@@ -37,10 +47,10 @@ static void schooling(int i,int *speed,int *y){
  vx+=cap(space,-108,108);
  int target=aim.y;
  if(s->bank){
-    int channel=Q(s->band?122:48)+Q(places[i].across)+(aim.y-s->depth-Q(places[i].across))/5;
-    target=lerp(target,channel,s->bank);
+    int channel=Q(surfaceLane(s->band))+Q(places[i].across)+(aim.y-s->depth-Q(places[i].across))/5;
+    target=lerp(target,channel,(int)(s->bank*(1-balletWeight)));
  }
- if(weight)target+=dy*3/weight;
+ if(weight)target+=(int)((1-balletWeight)*dy*3/weight);
  // Split around the broad silhouette well before reaching its flanks.
  if(active(BIG) && i!=hunter.target){
     Fish b=fish[BIG];
@@ -60,6 +70,14 @@ static void schooling(int i,int *speed,int *y){
     }else if(!a->panic)a->side=0;
  }else if(!a->panic)a->side=0;
  *speed=cap(vx,155,600);
+ if(balletWeight>0){
+    // Signed speed lets the outside swimmers circle back on themselves.
+    // Restore the normal current at the edge of the turning area or as
+    // the fish breaks away to escape. Keep the original school direction.
+    int circling=ballet.figure==ROUND && ballet.group==g;
+    int turnRate=cap(s->speed+along/3,circling?-1980:46,circling?2112:1550);
+    *speed+=(int)((turnRate-*speed)*balletWeight);
+ }
  *y=target;
 }
 // A dab of speed, then a glide. A fast visitor can cover several body
@@ -105,6 +123,35 @@ static void passAhead(int i,int *speed,int *y){
  *y=lerp(*y,aim,256-impulse(best,35,160));
  if(best<67 && ab(f.y-edge)>Q(15))*speed=min(*speed,790+best*15);
 }
+// Look ahead over the patch, not at the current beat. An arc is shared
+// by nearby ranks but sampled at each swimmer's own position and pace.
+// A long blade is a preference, never a wall blocking food or an escape.
+static int aboveMeadow(int i,int y){
+ Fish p=fish[i];
+ Swim a=swim[i];
+ if(!lightPct || !fry(i) || a.panic || a.alert || eating==i ||
+    hunter.target==i || crab.target==i ||
+    (foodLeft>0 && ab(goal.x-p.x)<Q(96) && ab(goal.y-p.y)<Q(72)) ||
+    (active(BIG) && distanceX(fish,p.x,p.y)<88))return y;
+ int x=p.x/256,look=68+cap(a.dx/10,12,68);
+ int margin=halfh[p.kind]+15;
+ int lift=0;
+ for(int j=rootIndex(x-look);j<tide.count && tide.roots[j].x<=x+look;j++){
+    ReedBand plant=tide.roots[j];
+    int ahead=(plant.x-x)*p.dir;
+    if(ahead < -52)continue;
+    // Plan from mature height; a drum hit never shoves a fish aside.
+    int height=plant.rest;
+    if((tide.on || tide.plantsOnly) && plant.rest>15)height=max(height,singingHeight(plant.rest,211));
+    int need=y-Q(211-height-margin);
+    if(need<=0)continue;
+    int arc=pulse(ahead,-52,-11,29,look);
+    int strength=cap(159+(a.caution/3),150,212);
+    int climb=mul(min(Q(32),need),strength);
+    lift=max(lift,mul(arc,climb));
+ }
+ return y-min(lift,max(0,y-Q(22)));
+}
 static void moveSmall(int i){
  Swim *a=swim+i;Fish *p=fish+i;
  int phase=a->phase+a->age*(i>=SCHOOL?7:5);
@@ -113,6 +160,9 @@ static void moveSmall(int i){
  int selected=hunter.target==i || (crab.target==i && crab.mode==SNAP);
  int panic=a->panic;
  int grouped=inSchool(i);
+ int route=grouped?pods[(i-SCHOOL)/MEMBERS].dir:p->dir;
+ double part=grouped?danceWeight(i)*formation(i):0;
+ if(grouped && part<=0)p->dir=route;
  if(grouped)schooling(i,&speed,&y);
  if(!grouped && !selected && active(BIG)){
    Fish b=fish[BIG];
@@ -126,12 +176,20 @@ static void moveSmall(int i){
       if(b.dir==p->dir)speed+=70;
    }else if(d>=notice && !panic)a->side=0;
  }
+ if(!selected && !panic && part<.55){
+    int higher=aboveMeadow(i,y);
+    y+=(int)((higher-y)*(1-part/.55));
+ }
  // Keep individual letters readable when paths cross.
  if(!selected)for(int j=1;j<i;j++)if(exposed(j)){
     Fish b=fish[j];int gap=halfh[p->kind]+halfh[b.kind]+6;
     int sep=ab(p->x-b.x)/256;
     int d=sep-halfw[p->kind]-halfw[b.kind];
     int mate=grouped && inSchool(j) && (i-SCHOOL)/MEMBERS==(j-SCHOOL)/MEMBERS;
+    // In a round the neighbours themselves trace two different paths.
+    // A little depth separation preserves a clear face at the turn.
+    if(mate && part>.72 && danceWeight(j)>.72 && !swim[j].panic &&
+       sep>24 && (ballet.figure==ROUND || b.dir==p->dir))continue;
     int buffer=mate?16:grouped?48:32;
     if(d>buffer || ab(y-b.y)>Q(gap))continue;
     int side=p->y<b.y?-1:1;
@@ -144,7 +202,7 @@ static void moveSmall(int i){
     if(b.y>Q(166-gap))side=-1;
     if(b.y<Q(13+gap))side=1;
     int clearance=b.y+side*Q(gap);
-    if(grouped && d<16 && b.dir==p->dir && sep>20 && ab(y-b.y)<Q(gap-3)){
+    if(grouped && part<.35 && d<16 && b.dir==p->dir && sep>20 && ab(y-b.y)<Q(gap-3)){
        int urgency=cap((16-d)*5,0,110);
        speed=cap(speed+((p->x-b.x)*p->dir>0?urgency:-urgency),155,610);
     }
@@ -174,6 +232,12 @@ static void moveSmall(int i){
  }
  int burst=grouped?pods[(i-SCHOOL)/MEMBERS].boost[reaction(i)]:fry(i)?soloKick(i):0;
  if(!panic)speed+=burst;
+ if(part>0 && (ballet.figure!=ROUND || ballet.group!=(i-SCHOOL)/MEMBERS))speed=max(46,speed);
+ if(!grouped && !panic && !selected && playingBallet() && foodLeft<=0 && (!active(BIG) || distanceX(fish,p->x,p->y)>55)){
+    double song=singAt(p->x/256.);
+    y+=(int)(Q(1)*(8*ballet.amount-31*song));
+    speed+=(int)(143*song);
+ }
  if(panic){
     speed+=max(burst,min(panic,17)*39);
     y+=a->side*min(panic,16)*Q(3);
@@ -181,17 +245,32 @@ static void moveSmall(int i){
  }
  if(a->alert)a->alert--;
  int want=cap(y,Q(13),Q(166))-p->y;
+ double dance=formation(i);
  int limit=panic?668:grouped && burst?405:320;
- int vy=cap(want/(panic?4:8),-limit,limit);
- a->dy=follow(a->dy,vy,panic?123:39);
+ if(dance>0)limit+=(int)(dance*576);
+ int vy=cap(want/(panic?4:8-(int)(dance*4)),-limit,limit);
+ if(part>0){
+    int faster=cap(want/2,-1670,1670);
+    vy+=(int)((faster-vy)*part);
+ }
+ a->dy=follow(a->dy,vy,panic?123:39+(int)(dance*90+part*310));
  // A startled fish can still have escape velocity after panic ends.
  // Brake near the upper and lower limits rather than overshooting them.
  a->dy=cap(a->dy,-max(0,(p->y-Q(10))/3),max(0,(Q(173)-p->y)/3));
  int accel=panic?161:burst?129:49;
- a->dx=follow(a->dx,speed,speed>a->dx?accel:max(65,accel*2/3));
- p->x+=a->dx*p->dir;p->y+=a->dy;
+ if(part>0){
+    int signedSpeed=follow(a->dx*p->dir*route,speed,accel+(int)(part*310));
+    if(ab(signedSpeed)>55)p->dir=signedSpeed<0?-route:route;
+    a->dx=ab(signedSpeed);
+    p->x+=signedSpeed*route;
+ }else{
+    a->dx=follow(a->dx,speed,speed>a->dx?accel:max(65,accel*2/3));
+    p->x+=a->dx*p->dir;
+ }
+ p->y+=a->dy;
  int pitch=cap(fry(i)?(a->dy*206/max(a->dx,264)):a->dy/4,-105,105);
- p->tilt=follow(p->tilt,pitch,panic?24:8);
+ if(part>0)pitch=cap(a->dy*175/max(a->dx,500),-148,148);
+ p->tilt=follow(p->tilt,pitch,panic?24:8+(int)(part*31));
  p->beat=(p->beat+19+min(75,a->dx/21)+(panic?22:0))&1023;
  a->age++;
 }
@@ -298,9 +377,20 @@ static void moveBig(void){
        breakOff(52+pick(41));hunter.miss=23;
     }
  }
+ // The bass part belongs to a cruising adult. A bite, a cleaning
+ // appointment, a dive or an ambush takes precedence over it.
+ double bassPart=0;
+ if(playingBallet() && !waiting && !visiting && hunter.target<0 &&
+    !hunter.hit && !hunter.miss && !hunter.cover && !(whale && a->action)){
+    bassPart=ballet.amount*(.48+.52*tide.sound.bass);
+    double dip=cos(turnAngle*(ballet.beat*.25-.19));
+    aim-=(int)(Q(1)*bassPart*(dip*25+bowArc(ballet.beat)*(whale?8:13)));
+    speed+=(int)(100*bassPart*twoStep(ballet.beat));
+ }
  int desired=cap(aim,Q(whale?30:36),Q(134));
  int vertical=cap((desired-p->y)/9,-314,314);
- a->dy=follow(a->dy,vertical,35);
+ if(bassPart>0)vertical+=(int)((cap((desired-p->y)/4,-738,738)-vertical)*bassPart);
+ a->dy=follow(a->dy,vertical,35+(int)(bassPart*108));
  a->dx=follow(a->dx,speed,stalker && (hunter.target>=0 || hunter.returning)?171:81);
  p->x+=p->dir*a->dx;p->y+=a->dy;
  p->tilt=cap(a->dy/5,-50,50);p->beat=(p->beat+(whale?11:ab(a->dx)<85?5:19)+ab(a->dx)/40)&1023;

@@ -52,7 +52,8 @@ static void drawStalk(int s,Shell c){
  }
  if(h<83){type(x,y,'-',0,c.eye);return;}
  int surprised=(crab.mode==PROBE && recoil()>50) || (crab.mode==ROBBED && crab.age<12);
- int eye=surprised?'O':crab.joy?'^':lookID==GHOST?'0':'o';
+ int smile=crabDancing()>.52 && bowArc(ballet.beat-.02)>.65;
+ int eye=smile?'^':surprised?'O':crab.joy?'^':lookID==GHOST?'0':'o';
  type(tx,ty,eye,h<148?0:1,c.eye);
 }
 static void claws(int s,Pt end,Shell c,int shut,int small){
@@ -118,6 +119,7 @@ static void drawCrabSide(int s,Pt end){
  for(int j=0;j<2;j++){
     int step=sn(crab.stride+j*512+s*163)*min(3,ab(crab.dx)/86);
     int foot=x+s*Q(width-5+10*j)+step,fy=y+Q(12)+step/2-crab.duck*5;
+    stepFeet(s,j,&foot,&fy);
     if(lookID==SWIMMER && j){
        int stroke=life.routine==PADDLE || crab.mode==HIDE || crab.mode==AIM;
        int phase=(t&1023)*63+s*155;

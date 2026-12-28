@@ -5,13 +5,14 @@
 <key>CFBundleName</key><string>海窗</string>
 <key>CFBundleDisplayName</key><string>海窗</string>
 <key>CFBundleExecutable</key><string>SeaWindow</string>
-<key>CFBundleVersion</key><string>11</string>
-<key>CFBundleShortVersionString</key><string>1.10</string>
+<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleShortVersionString</key><string>1.13</string>
 <key>SeaWindowAuthor</key><string>奇思麦</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Ocean</string>
 <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSAudioCaptureUsageDescription</key><string>让海窗里的水草、鱼群和螃蟹跟着电脑播放的声音起舞。仅在音乐模式下本机分析，不用麦克风，不保存或上传声音。</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>

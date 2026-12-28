@@ -49,3 +49,50 @@ BEGIN
     LTEXT "通过 ntfy.sh 中转密文，服务可见 IP、时间和随机频道名。", 223, 12, 183, 311, 17
     LTEXT "只和信任的人分享配对码。文字不会写入海窗存档。", 224, 12, 200, 311, 17
 END
+
+106 DIALOGEX 0, 0, 295, 179
+STYLE 0x80CA0840
+CAPTION "海窗 · 海草电平"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "音乐效果", 306, 12, 12, 55, 15
+    COMBOBOX 301, 68, 9, 215, 96, 0x00210003
+    LTEXT "最低高度", 340, 12, 37, 49, 14
+    PUSHBUTTON "-", 330, 60, 34, 17, 16
+    CONTROL "", 310, "msctls_trackbar32", 0x00010010, 82, 34, 139, 18
+    PUSHBUTTON "+", 334, 224, 34, 17, 16
+    RTEXT "", 320, 245, 37, 37, 14
+    LTEXT "最高高度", 341, 12, 60, 49, 14
+    PUSHBUTTON "-", 331, 60, 57, 17, 16
+    CONTROL "", 311, "msctls_trackbar32", 0x00010010, 82, 57, 139, 18
+    PUSHBUTTON "+", 335, 224, 57, 17, 16
+    RTEXT "", 321, 245, 60, 37, 14
+    LTEXT "灵敏度", 342, 12, 83, 49, 14
+    PUSHBUTTON "-", 332, 60, 80, 17, 16
+    CONTROL "", 312, "msctls_trackbar32", 0x00010010, 82, 80, 139, 18
+    PUSHBUTTON "+", 336, 224, 80, 17, 16
+    RTEXT "", 322, 245, 83, 37, 14
+    LTEXT "亮度", 343, 12, 106, 49, 14
+    PUSHBUTTON "-", 333, 60, 103, 17, 16
+    CONTROL "", 313, "msctls_trackbar32", 0x00010010, 82, 103, 139, 18
+    PUSHBUTTON "+", 337, 224, 103, 17, 16
+    RTEXT "", 323, 245, 106, 37, 14
+    LTEXT "", 302, 12, 128, 272, 16
+    PUSHBUTTON "恢复默认", 305, 12, 150, 60, 18
+    PUSHBUTTON "无声试跳", 304, 155, 150, 60, 18
+    PUSHBUTTON "开始跟歌", 303, 222, 150, 60, 18
+END
+
+107 DIALOGEX 0, 0, 304, 110
+STYLE 0x80CA0840
+CAPTION "海窗 · 整点提醒"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "鱼群拼出时间后，再拼这句话", 400, 12, 10, 280, 14
+    EDITTEXT 401, 12, 28, 280, 17, 0x0080
+    LTEXT "最多 12 个汉字或 24 个英文字符。长句分段显示，仅保存在本机。", 402, 12, 52, 280, 20
+    PUSHBUTTON "恢复默认", 404, 12, 80, 56, 18
+    PUSHBUTTON "取消", 2, 112, 80, 46, 18
+    PUSHBUTTON "保存并预览", 403, 164, 80, 72, 18
+    DEFPUSHBUTTON "保存", 1, 242, 80, 50, 18
+END

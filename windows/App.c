@@ -4,6 +4,7 @@
 #define _WIN32_WINNT 0x0a00
 #include <windows.h>
 #include <windowsx.h>
+#include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <stdint.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "../Engine.h"
+#include "../MusicMode.h"
 #include "../ShoalClock.h"
 #include "Raster.h"
 #include "../LetterMask.h"
@@ -22,12 +24,15 @@ static const WCHAR key[]=L"Software\\SeaWindow";
 static const GUID displayState={0x6fe69556,0x704a,0x47a0,{0x8f,0x24,0xc2,0x8d,0x93,0x6f,0xda,0x47}};
 enum { TRAY=WM_APP+1, REOPEN, ANIMATE=1, CLOCK_TIMER=2 };
 enum { GIVE=1, NAP, HORSE, PIN, GLASS, PASS, CORNER, NEXT, PAUSE, TOGGLE, QUIT,
-       GUIDE, HOURLY, PREVIEW, LETTERS, WIDTH=100, HEIGHT=200, LOOK=300, ENTRY=400 };
+       GUIDE, HOURLY, PREVIEW, LETTERS, MUSIC, MUSIC_TEST, MUSIC_RETRY, KELP_PANEL, REMINDER, FX=60, WIDTH=100, HEIGHT=200, LOOK=300, ENTRY=400 };
 static const int ratios[]={1,2,3,5,0},heights[]={144,180,240,320,434,560};
 typedef struct { int x,y,w,h; } Box;
 typedef struct { Box box; DWORD top,glass,pass,progress; } Settings;
 static Settings prefs;
-static HWND window;
+static HWND window,kelpPanel;
+static DWORD kelpRange;
+static void showKelp(void);
+static void kelpMode(HWND panel);
 static HBITMAP portraits[CRAB_LOOKS];
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
@@ -51,6 +56,8 @@ static HMONITOR nearest(Box b){
 }
 // Render in a separate mouse-transparent band so the aquarium can keep its
 // own position, opacity and hit testing even during the crossing.
+static void action(UINT cmd);
+#include "ClockReminder.inc"
 static BOOL hourly=TRUE;
 static HourWatch watch;
 static ShoalVisit visit;
@@ -111,7 +118,7 @@ static BOOL paintBand(double t){
 }
 static BOOL openBand(RECT r,const unsigned char *mask){
     int w=r.right-r.left;
-    ShoalClock *s=mask?newLetterShoal(w,r.bottom-r.top,mask,(ShoalVisit){GetTickCount(),CLOCK_FUSILIER,0}):
+    ShoalClock *s=mask?newLetterShoal(w,r.bottom-r.top,mask,tour.letter?(ShoalVisit){GetTickCount(),CLOCK_FUSILIER,0}:visit):
                       newShoal(w,r.bottom-r.top,tour.hour,tour.minute,visit);
     if(!s)return FALSE;
     int h=shoalHeight(s);
@@ -138,26 +145,31 @@ static BOOL nextPage(void){
     unsigned char *mask=letterMask(tour.pages.lines[tour.pages.next++]);
     if(!mask)return FALSE;
     RECT primary={0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
-    BOOL ok=openBand(primary,mask);
+    BOOL ok=openBand(tour.letter?primary:tour.screens[tour.next-1],mask);
     free(mask);
     return ok;
 }
 static void nextClockScreen(void){
     closeBand();
-    if(tour.letter && nextPage())return;
-    while(tour.next<tour.count)if(openBand(tour.screens[tour.next++],NULL))return;
+    // Each monitor gets the captured time and then all reminder pages.
+    if((tour.letter || tour.next>0) && nextPage())return;
+    while(tour.next<tour.count){
+        tour.pages.next=0;
+        if(openBand(tour.screens[tour.next++],NULL))return;
+    }
     endClock();
 }
 static void clockFrame(void){
     if(!band.hwnd)return;
     double t=(GetTickCount64()-band.start)*.001;
-    if(tour.letter)t*=1.25;
+    if(tour.letter || tour.pages.next)t*=1.25;
     if(t>=SHOAL_SECONDS || !paintBand(t))nextClockScreen();
 }
 static void startClock(int hour,int minute){
     endClock();
     if(asleep)return;
     tour.hour=hour;tour.minute=minute;
+    splitLetter(&tour.pages,reminder,(int)wcslen(reminder));
     if(!EnumDisplayMonitors(NULL,NULL,collectScreen,0)){endClock();return;}
     DWORD last=0,bytes=sizeof(last);
     if(!testing)RegGetValueW(HKEY_CURRENT_USER,key,L"LastShoal",RRF_RT_REG_DWORD,NULL,&last,&bytes);
@@ -192,9 +204,16 @@ static Box corner(void){
     return fit((Box){r.right-736,r.bottom-256,720,240});
 }
 static void loadSettings(void){
+    loadReminder();
     DWORD setting=1,length=sizeof(setting);
     if(!testing && RegGetValueW(HKEY_CURRENT_USER,key,L"HourlyShoal",RRF_RT_REG_DWORD,NULL,
                                &setting,&length)==ERROR_SUCCESS)hourly=!!setting;
+    DWORD fx=0;length=sizeof(fx);
+    if(!testing && RegGetValueW(HKEY_CURRENT_USER,key,L"MusicStyle",RRF_RT_REG_DWORD,NULL,
+                               &fx,&length)==ERROR_SUCCESS)musicSelectStyle((int)fx);
+    length=sizeof(kelpRange);
+    if(!testing)RegGetValueW(HKEY_CURRENT_USER,key,L"KelpRange",RRF_RT_REG_DWORD,NULL,&kelpRange,&length);
+    kelpRange=kelpChecked(kelpRange);sceneSetKelp(kelpRange);
     Settings saved;
     DWORD bytes=sizeof(saved);
     prefs=(Settings){.box=corner(),.top=1,.progress=ORIGINAL_GROWTH};
@@ -289,6 +308,7 @@ static BOOL draw(void){
 }
 static void schedule(void){
     KillTimer(window,ANIMATE);
+    musicSuspend(hidden||paused||asleep);
     if(!hidden && !paused && !asleep && !testing){
         int hour;
         hourCrossed(&watch,time(NULL),1,&hour);
@@ -351,6 +371,7 @@ static unsigned feedPosition(int x,int height){
 }
 static void give(unsigned position){
     paused=FALSE;
+    if(musicMode()!=MUSIC_OFF && position)musicClick(position);
     feed(position);
     show(TRUE);
 }
@@ -369,9 +390,28 @@ static void action(UINT cmd){
         chooseCrab((int)value);
         if(!testing)RegSetKeyValueW(HKEY_CURRENT_USER,key,L"CrabLook",REG_DWORD,&value,sizeof(value));
         draw();return;
+    }else if(cmd>=FX && cmd<FX+MUSIC_STYLES){
+        DWORD fx=cmd-FX;
+        musicSelectStyle((int)fx);
+        if(!testing)RegSetKeyValueW(HKEY_CURRENT_USER,key,L"MusicStyle",REG_DWORD,&fx,sizeof(fx));
+        if(musicMode()==MUSIC_OFF){
+            paused=FALSE;musicSwitch(MUSIC_DEMO);if(!testing)show(TRUE);
+        }else draw();
+        if(kelpPanel)kelpMode(kelpPanel);
+        return;
     }else if(cmd>=ENTRY && cmd<ENTRY+100){
         openGuide((int)(cmd-ENTRY));return;
     }else switch(cmd){
+        case KELP_PANEL:showKelp();return;
+        case MUSIC:case MUSIC_TEST:case MUSIC_RETRY:{
+            MusicMode next=cmd==MUSIC_TEST?MUSIC_DEMO:MUSIC_LIVE;
+            if(next==musicMode() && cmd!=MUSIC_RETRY)next=MUSIC_OFF;
+            if(testing && next==MUSIC_LIVE)return;
+            musicSwitch(next);
+            if(kelpPanel)kelpMode(kelpPanel);
+            if(next!=MUSIC_OFF){paused=FALSE;if(!testing)show(TRUE);}else if(!hidden)draw();
+            return;
+        }
         case HOURLY:{
             hourly=!hourly;
             DWORD value=hourly;
@@ -380,7 +420,9 @@ static void action(UINT cmd){
             return;
         }
         case LETTERS:openLetters();return;
+        case REMINDER:editReminder();return;
         case PREVIEW:{
+            if(tour.letter)return;
             SYSTEMTIME now;GetLocalTime(&now);
             startClock(now.wHour,now.wMinute);return;
         }
@@ -447,6 +489,31 @@ static HMENU looksMenu(void){
     }
     return looks;
 }
+static const WCHAR *musicTitle(void){
+    switch(musicStatus()){
+    case INPUT_STARTING:return L"正在连接系统声音…";
+    case INPUT_UNAVAILABLE:case INPUT_UNSUPPORTED:return L"检查默认播放设备";
+    case MUSIC_DEMONSTRATING:return L"无声试跳 · 15 秒后回到鱼缸";
+    case MUSIC_PLAYING:return L"正在跟随系统声音";
+    case MUSIC_PAUSED:return L"音乐模式已暂停";
+    default:return L"等待电脑播放声音";
+    }
+}
+#include "KelpPanel.inc"
+static HMENU musicMenu(void){
+    HMENU menu=CreatePopupMenu();
+    for(int j=0;j<MUSIC_STYLES;j++){
+        unsigned i=styleOrder[j];
+        AppendMenuW(menu,musicStyle()==i?MF_CHECKED:0,FX+i,styleNames[i]);
+    }
+    AppendMenuW(menu,MF_SEPARATOR,0,NULL);
+    if(musicMode()==MUSIC_LIVE)AppendMenuW(menu,0,MUSIC_RETRY,L"重新连接系统声音");
+    else{
+        AppendMenuW(menu,0,MUSIC_TEST,musicMode()==MUSIC_DEMO?L"结束试跳":L"无声试跳 15 秒");
+        if(musicMode()==MUSIC_OFF)AppendMenuW(menu,MF_GRAYED,0,L"选择效果也能试跳，不读取声音");
+    }
+    return menu;
+}
 static void menu(POINT pt){
     HMENU root=CreatePopupMenu(),width=CreatePopupMenu(),height=CreatePopupMenu();
     WCHAR text[96];
@@ -456,7 +523,14 @@ static void menu(POINT pt){
     const WCHAR *mood=moodText(display_mood());
     swprintf(text,96,L"海窗 · %ls   |   %u 顿 · 捕猎经验 %u/10",
              paused||hidden||!mood?L"休息中":mood,g&0xffffff,g>>24);
+    BOOL dancing=musicMode()!=MUSIC_OFF;
+    if(dancing)swprintf(text,96,L"海窗 · %ls   |   %u 顿 · 捕猎经验 %u/10",musicTitle(),g&0xffffff,g>>24);
     AppendMenuW(root,MF_GRAYED,0,text);
+    AppendMenuW(root,MF_SEPARATOR,0,NULL);
+    AppendMenuW(root,musicMode()==MUSIC_LIVE?MF_CHECKED:0,MUSIC,L"音乐模式");
+    AppendMenuW(root,MF_POPUP,(UINT_PTR)musicMenu(),L"音乐效果");
+    AppendMenuW(root,0,KELP_PANEL,L"海草电平…");
+    if(musicMode()==MUSIC_DEMO)AppendMenuW(root,0,MUSIC_TEST,L"结束试跳");
     AppendMenuW(root,MF_SEPARATOR,0,NULL);
     AppendMenuW(root,0,GUIDE,L"生物对照图鉴");
     AppendMenuW(root,MF_POPUP,(UINT_PTR)visitorsMenu(),L"此刻的海窗");
@@ -469,6 +543,7 @@ static void menu(POINT pt){
     HMENU chime=CreatePopupMenu();
     AppendMenuW(chime,hourly?MF_CHECKED:0,HOURLY,L"整点自动报时");
     AppendMenuW(chime,0,PREVIEW,L"立即预览");
+    AppendMenuW(chime,0,REMINDER,L"自定义提醒…");
     if(visit.species){
         AppendMenuW(chime,MF_SEPARATOR,0,NULL);
         AppendMenuW(chime,0,ENTRY+visit.species,visit.species==CLOCK_FUSILIER?L"最近报时 · 黄尾乌尾鮗":
@@ -494,7 +569,7 @@ static void menu(POINT pt){
     AppendMenuW(root,!hasTray?MF_GRAYED:prefs.pass?MF_CHECKED:0,PASS,L"鼠标穿透");
     AppendMenuW(root,0,CORNER,L"移回右下角");
     AppendMenuW(root,MF_SEPARATOR,0,NULL);
-    if(!hidden)AppendMenuW(root,0,PAUSE,paused?L"继续游动":L"暂停游动");
+    if(!hidden)AppendMenuW(root,0,PAUSE,dancing?(paused?L"继续律动":L"暂停律动"):(paused?L"继续游动":L"暂停游动"));
     if(hasTray)AppendMenuW(root,0,TOGGLE,hidden?L"显示海窗":L"隐藏海窗");
     AppendMenuW(root,MF_SEPARATOR,0,NULL);
     AppendMenuW(root,0,QUIT,L"退出海窗");
@@ -551,7 +626,13 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                 if(hourCrossed(&watch,time(NULL),0,&hour) && hourly && !band.hwnd)startClock(hour,0);
                 ULONGLONG now=GetTickCount64();
                 int steps=(int)(min(now-lastTick,120)+20)/40;
-                lastTick=now;advanceOcean(max(1,steps));
+                if(musicMode()!=MUSIC_OFF){
+                    MusicStatus status=musicStatus();
+                    musicTick((now-lastTick)*.001);
+                    if(kelpPanel && (status!=musicStatus() || musicMode()==MUSIC_OFF))kelpMode(kelpPanel);
+                }
+                advanceOcean(max(1,steps));
+                lastTick=now;
                 if(prefs.progress!=growth())saveSettings();
                 draw();
             }
@@ -603,6 +684,9 @@ static LRESULT CALLBACK handle(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             return TRUE;
         case WM_QUERYENDSESSION: saveSettings();return TRUE;
         case WM_DESTROY:
+            musicSwitch(MUSIC_OFF);
+            if(reminderWindow)DestroyWindow(reminderWindow);
+            if(kelpPanel)DestroyWindow(kelpPanel);
             if(letters)DestroyWindow(letters);
             endClock();
             KillTimer(hwnd,ANIMATE);
@@ -628,6 +712,12 @@ static int smokeTest(void){
     if(!CreateDialogParamW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(105),NULL,letterDialog,0))return 22;
     if(!GetDlgItem(letters,LETTER_BOX)||IsWindowEnabled(GetDlgItem(letters,SEND_LETTER)))return 23;
     DestroyWindow(letters);
+    if(wcscmp(reminder,L"休息一下"))return 34;
+    editReminder();
+    if(!reminderWindow || !GetDlgItem(reminderWindow,401))return 35;
+    SetDlgItemTextW(reminderWindow,401,L"喝杯水");
+    SendDlgItemMessageW(reminderWindow,IDOK,BM_CLICK,0,0);
+    if(reminderWindow || wcscmp(reminder,L"喝杯水"))return 36;
     startClock(15,0);
     LONG_PTR flags=WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED;
     if(!band.hwnd || (GetWindowLongPtrW(band.hwnd,GWL_EXSTYLE)&flags)!=flags ||
@@ -641,6 +731,11 @@ static int smokeTest(void){
         band.start-=5000;clockFrame();
         if(!band.hwnd)return 16;
         band.start-=SHOAL_SECONDS*1000;clockFrame();
+        if(!band.hwnd || tour.letter || tour.pages.next!=1 || tour.next!=i+1 ||
+           wcscmp(tour.pages.lines[0],L"喝杯水") || band.pos.x!=r.left ||
+           (GetWindowLongPtrW(band.hwnd,GWL_EXSTYLE)&flags)!=flags ||
+           !paintBand(5) || IsWindowVisible(band.hwnd))return 37;
+        band.start-=9000;clockFrame();
     }
     if(band.hwnd || tour.screens)return 20;
     startClock(15,0);
@@ -680,6 +775,23 @@ static int smokeTest(void){
     prefs.glass=TRUE;
     resize(360,180);
     if(!draw() || surface.w!=360 || surface.h!=180)return 3;
+    action(KELP_PANEL);
+    if(!kelpPanel || !GetDlgItem(kelpPanel,313) || musicStyle()!=KELP_ONLY)return 31;
+    SendDlgItemMessageW(kelpPanel,335,BM_CLICK,0,0);
+    if(highOf(kelpRange)!=HIGH_DEFAULT+1)return 32;
+    SendDlgItemMessageW(kelpPanel,305,BM_CLICK,0,0);
+    if(kelpRange!=kelpDefaults())return 33;
+    DestroyWindow(kelpPanel);
+    action(MUSIC_TEST);
+    for(int i=0;i<MUSIC_STYLES;i++){
+        action(FX+i);musicTick(.04);advanceOcean(1);musicClick(57);
+        HMENU fx=musicMenu();
+        BOOL selected=GetMenuState(fx,FX+i,MF_BYCOMMAND)&MF_CHECKED;
+        DestroyMenu(fx);
+        if(!selected||!draw()||musicMode()!=MUSIC_DEMO||growth()!=saved)return 26;
+    }
+    action(MUSIC_TEST);
+    if(musicMode()!=MUSIC_OFF || !draw() || growth()!=saved)return 27;
     if(hit((POINT){1,20})!=-1 || hit((POINT){359,179})!=2)return 4;
     prefs.pass=TRUE;
     updateClickThrough(TRUE);
@@ -734,6 +846,8 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE previous,LPSTR args,int mode){
     schedule();
     MSG msg;
     while(GetMessageW(&msg,NULL,0,0)>0){
+        if(reminderWindow&&IsDialogMessageW(reminderWindow,&msg))continue;
+        if(kelpPanel&&IsDialogMessageW(kelpPanel,&msg))continue;
         if(letters&&IsDialogMessageW(letters,&msg))continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);

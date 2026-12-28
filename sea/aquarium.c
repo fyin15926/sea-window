@@ -69,6 +69,7 @@ enum {PEARL=0xfff6c5,WHITE=0xfffff3,LEMON=0xffe23b,GOLD=0xffbc0d,HONEY=0xff8a00,
  ICE=0xb9ffff,MINT=0x39ffce,POOL=0x00f4ff,SKY=0x00c6ff,BLUE=0x1680ff,AZURE=0x2753fe,
  LILAC=0x9881ff,PINK=0xff75c6,VIOLET=0xb046ff};
 #include "current.h"
+#include "../sea/music.h"
 #include "seahorse.h"
 #include "fish.h"
 #include "encounters.h"

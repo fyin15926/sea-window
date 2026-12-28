@@ -93,6 +93,16 @@ static void horseGlyph(int x,int y,int ch,int size,U c){
  int lunge=pulse(pony.sip,0,6,7,11);
  px+=pony.dir*mul(lunge*9,bow);
  py-=mul(lunge*2,bow);
+ if(playingBallet() && !pony.retreat && !pony.sip){
+    // Rotate the head about the neck, keep the curled tail tied to the Y.
+    double q=ballet.beat-.22*pony.dir;
+    double up=bowArc(q),bend=twoStep(q*.5);
+    double gain=ballet.amount*(1-mul(end,pony.anchor)/256.)*(.6+.4*ballet.solo);
+    double nod=.19*(up-.48)*gain;
+    px+=(int)(256*gain*(11*bend-5*(1-up)))+(int)(256*nod*(y+12))*pony.dir;
+    py+=(int)(256*gain*(7-17*up))-(int)(256*nod*x);
+    if(y<-19 && up>.55)c=mix(c,PEARL,(int)(gain*up*87));
+ }
  int tail=mul(end,pony.anchor);
  if(end){
    Pt knot=mooring();
@@ -117,10 +127,11 @@ static void drawHorse(void){
  horseGlyph(15,-35,92,0,LEMON);
  horseGlyph(-20,-27,'(',1,FLAME);
  horseGlyph(-9,-30,'.',1,HONEY);
- horseGlyph(3,-31,pony.blink<4?'-':pony.nod>18?'^':'O',1,PEARL);
+ int singing=playingBallet() && !pony.retreat && !pony.sip && singAt(pony.x/256.)>.66;
+ horseGlyph(3,-31,pony.blink<4?'-':pony.nod>18 || singing?'^':'O',1,PEARL);
  horseGlyph(16,-25,'=',1,GOLD);
  horseGlyph(27,-23,'=',1,LEMON);
- horseGlyph(37,-21,pony.sip>4?'O':'o',0,HONEY);
+ horseGlyph(37,-21,pony.sip>4 || singing?'O':'o',singing, singing?PEARL:HONEY);
  horseGlyph(4,-19,'_',1,LEMON);
  horseGlyph(-14,-15,92,1,HONEY);
  horseGlyph(-3,-10,'(',1,GOLD);

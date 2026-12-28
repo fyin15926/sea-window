@@ -281,11 +281,11 @@ static ShoalClock *create(int width,int height,int hour,int minute,ShoalVisit vi
                 int v=mask[(y+j)*LETTER_W+x+i];
                 mass+=v;mx+=v*i;my+=v*j;
             }
-            if(mass<255*17)continue;
+            if(mass<255*28)continue;
             Fry *f=&s->fish[s->count++];
-            f->goal=(Point){x+3+.5*mx/mass-LETTER_W/2,y+2+.5*my/mass-LETTER_H/2};
+            f->goal=(Point){x+1.6+.8*mx/mass-LETTER_W/2,y+1.2+.8*my/mass-LETTER_H/2};
             f->phase=noise(&seed)*6.283;f->beat=9+noise(&seed)*4;
-            f->size=.395+.038*noise(&seed);
+            f->size=.369+.032*noise(&seed);
             f->tone=(int)(y*3./LETTER_H+noise(&seed));
         }
         if(!s->count){free(s);return NULL;}
@@ -594,4 +594,16 @@ int splitLetter(LetterPages *pages,const uint16_t *text,int length){
         while(n&&line[n-1]==' ')line[--n]=0;
     }
     return pages->count;
+}
+
+int clockMessage(LetterPages *pages,uint16_t out[LETTER_MAX+1],const uint16_t *text,int length){
+    static const uint16_t rest[]={0x4f11,0x606f,0x4e00,0x4e0b}; // 休息一下
+    if(length<0 || (!text && length))return 0;
+    while(length && (*text==' ' || *text==0x3000)){text++;length--;}
+    while(length && (text[length-1]==' ' || text[length-1]==0x3000))length--;
+    if(!length){text=rest;length=4;}
+    if(!splitLetter(pages,text,length))return 0;
+    for(int i=0;i<length;i++)out[i]=text[i];
+    out[length]=0;
+    return 1;
 }

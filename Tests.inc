@@ -66,7 +66,19 @@ int main(void){@autoreleasepool{
     assert(!hourCrossed(&w,top+10799,0,&hour));
     assert(hourCrossed(&w,top+10801,0,&hour) && hour==3);
     NSMenu *chime=[m itemWithTitle:@"鱼群报时"].submenu;
-    assert(chime.numberOfItems==2 && [chime itemAtIndex:0].state==NSControlStateValueOn);
+    assert(chime.numberOfItems==3 && [chime itemAtIndex:0].state==NSControlStateValueOn);
+    assert([chime itemWithTitle:@"自定义提醒…"].action==@selector(editReminder:));
+    assert([[app clockReminder] isEqual:@"休息一下"]);
+    assert([normalizeReminder(@"   ") isEqual:@"休息一下"] && !normalizeReminder(@"🚲"));
+    assert([normalizeReminder(@"  喝点水  ") isEqual:@"喝点水"]);
+    assert(!normalizeReminder(@"这个提醒已经超过了十二个汉字"));
+    app.reminderField=[NSTextField new];app.reminderField.stringValue=@"喝点水";
+    NSButton *save=[NSButton new];[app saveReminder:save];
+    assert([[app.prefs stringForKey:@"clockReminder"] isEqual:@"喝点水"]);
+    app.reminderField.stringValue=@"🐟";[app saveReminder:save];
+    assert([[app clockReminder] isEqual:@"喝点水"]);
+    [app resetReminder:nil];[app saveReminder:save];
+    assert([[app clockReminder] isEqual:@"休息一下"]);
     assert([m itemWithTitle:@"鱼群传信…"].action==@selector(openLetters:));
     assert(![app playLetter:@"隐藏"]);
     [app show];
@@ -102,6 +114,54 @@ int main(void){@autoreleasepool{
     [text setMarkedText:@"ch" selectedRange:NSMakeRange(2,0) replacementRange:NSMakeRange(NSNotFound,0)];
     assert(text.hasMarkedText && editor.firstResponder==text);
     NSWindow *originalKey=NSApp.keyWindow;
+    // Exercise real menu targets and drawing, without requesting audio access.
+    assert(musicMode()==MUSIC_OFF && [m itemWithTitle:@"音乐模式"].action==@selector(toggleMusic:));
+    NSMenu *fx=[m itemWithTitle:@"音乐效果"].submenu;
+    assert([fx itemWithTag:SEA_BALLET].tag==SEA_BALLET);
+    assert([[fx itemWithTag:SEA_BALLET].title hasPrefix:@"海底音乐剧"]);
+    assert([fx itemAtIndex:0].tag==KELP_ONLY && musicStyle()==KELP_ONLY);
+    assert([m itemWithTitle:@"海草电平…"].action==@selector(showKelp:));
+    [app makeKelpPanel];
+    for(int i=0;i<4;i++){
+        NSSlider *slider=app.kelpSliders[i];
+        slider.intValue=12+i*10;[app editKelp:slider];
+        assert(fieldValue(app.kelp,i)==12+i*10 && [app.prefs integerForKey:@"kelpRange"]==app.kelp);
+    }
+    app.kelpSliders[0].intValue=95;[app editKelp:app.kelpSliders[0]];
+    assert(lowOf(app.kelp)==21 && highOf(app.kelp)==22);
+    NSButton *reset=[NSButton new];reset.tag=-1;[app editKelp:reset];
+    assert(app.kelp==kelpDefaults());
+    [fx performActionForItemAtIndex:[fx indexOfItemWithTitle:@"无声试跳 15 秒"]];
+    assert(musicMode()==MUSIC_DEMO && !app.panel.canBecomeKeyWindow);
+    NSMenu *dancing=[app controls];
+    assert([dancing itemWithTitle:@"投喂一颗星"].action==@selector(give:));
+    assert([dancing itemWithTitle:@"唤海马"].action==@selector(summon:));
+    assert([dancing itemWithTitle:@"此刻的海窗"].submenu.numberOfItems>0);
+    NSMutableSet *musicImages=[NSMutableSet set];
+    for(int k=0;k<MUSIC_STYLES;k++){
+        [fx performActionForItemAtIndex:[fx indexOfItemWithTag:k]];
+        assert((int)musicStyle()==k && [app.prefs integerForKey:@"musicStyle"]==k);
+        for(int step=0;step<8;step++){musicTick(.04);advanceOcean(1);}
+        NSBitmapImageRep *frame=raster(app.scene,480);
+        assert(countPixels(frame)>1400);
+        [musicImages addObject:[NSData dataWithBytes:frame.bitmapData length:frame.bytesPerRow*frame.pixelsHigh]];
+        assert(text.hasMarkedText && editor.firstResponder==text && NSApp.keyWindow==originalKey);
+    }
+    assert(musicImages.count==MUSIC_STYLES);
+    drag(app,NSMakePoint(83,100),NSMakePoint(83,100));
+    assert(!feed(0)); // Clicked in music mode, a real star is falling.
+    [app frame:nil];
+    [app pause:nil];assert(musicStatus()==MUSIC_PAUSED && !app.timer);
+    [app pause:nil];assert(musicStatus()==MUSIC_DEMONSTRATING);
+    [app toggle:nil];assert(musicStatus()==MUSIC_PAUSED);
+    [app toggle:nil];assert(musicStatus()==MUSIC_DEMONSTRATING);
+    [app sleep:nil];assert(musicStatus()==MUSIC_PAUSED);
+    [app wake:nil];assert(musicStatus()==MUSIC_DEMONSTRATING);
+    musicTick(16);
+    assert(growth()==oldGrowth && musicMode()==MUSIC_OFF && NSEqualRects(app.panel.frame,oldBox));
+    assert(text.hasMarkedText && editor.firstResponder==text && NSApp.keyWindow==originalKey);
+    [app.panel orderOut:nil];[app schedule];
+    puts("PASS music menu, live aquarium, real feeding, silent preview, style selection, input focus, pause, hide and sleep");
     [app checkClock:top-1 reset:YES];
     [app checkClock:top reset:NO];
     NSMutableSet<NSValue*> *seen=[NSMutableSet set];
@@ -128,12 +188,25 @@ int main(void){@autoreleasepool{
         assert(fabs(NSMidX(app.clockPanel.frame)-NSMidX(display.frame))<1);
         assert(fabs(NSWidth(app.clockPanel.frame)-NSWidth(display.frame))<1);
         assert(app.visit.seed==chosen.seed && app.visit.species==chosen.species && app.visit.trevally==chosen.trevally);
+        assert(!app.reminderPage && !app.activeText && app.reminderMasks.count==1);
         NSPanel *previous=app.clockPanel;
         app.clockStart=CACurrentMediaTime()-4;
         [app clockFrame:nil];
         assert(countPixels(raster(app.clockPanel.contentView,1140))>5000);
         app.clockStart-=SHOAL_SECONDS;
         [app clockFrame:nil];
+        assert(!previous.visible && app.reminderPage==1 && !app.activeText);
+        assert(app.clockPanel && app.clockDisplay==display && app.clockTimer==roundTimer);
+        assert([app.reminderMasks[0] isEqual:letterMask(@"休息一下")]);
+        assert(app.clockPanel.ignoresMouseEvents && !app.clockPanel.canBecomeKeyWindow);
+        assert(fabs(NSMidX(app.clockPanel.frame)-NSMidX(display.frame))<1);
+        assert(NSApp.keyWindow==originalKey && editor.firstResponder==text && text.hasMarkedText);
+        assert(![app playLetter:@"不能插播"]);
+        previous=app.clockPanel;
+        app.clockStart=CACurrentMediaTime()-4;
+        [app clockFrame:nil];
+        assert(countPixels(raster(app.clockPanel.contentView,1140))>5000);
+        app.clockStart-=5;[app clockFrame:nil];
         assert(!previous.visible);
         assert(NSApp.keyWindow==originalKey && editor.firstResponder==text && text.hasMarkedText);
     }
@@ -163,6 +236,19 @@ int main(void){@autoreleasepool{
     [app receivePreview:request];
     assert(chase==app.clockPanel && beforeChase==[app.prefs integerForKey:@"lastShoal"]);
     [app endClock];
+    [app.prefs setObject:@"站起来喝杯水吧" forKey:@"clockReminder"];
+    [app playPreview:NO];
+    assert(app.reminderMasks.count==2);
+    [app.prefs setObject:@"喝水" forKey:@"clockReminder"];
+    for(NSUInteger page=1;page<=2;page++){
+        app.clockStart-=11;[app clockFrame:nil];
+        assert(app.reminderPage==page && app.clockDisplay==NSScreen.screens.firstObject);
+    }
+    [app toggleClock:nil];assert(!app.clockPanel && !app.reminderMasks);
+    [app toggleClock:nil];[app playPreview:NO];
+    assert(app.reminderMasks.count==1 && [app.reminderMasks[0] isEqual:letterMask(@"喝水")]);
+    [app endClock];
+    puts("PASS time then reminder on each screen, default/custom/invalid/long, snapshot and cancellation");
     [app.panel orderOut:nil];[app schedule];
     assert(NSApp.keyWindow==originalKey && editor.firstResponder==text);
     puts("PASS hourly fish clock, midnight, wake, preview, transparent input, placement and cleanup");
